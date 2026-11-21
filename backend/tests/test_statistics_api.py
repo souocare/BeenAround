@@ -19,6 +19,15 @@ from app.models.country_visit import CountryVisit
 from app.models.residence import Residence
 from app.models.user import User
 from app.models.wishlist_entry import WishlistEntry
+from app.models.airport import Airport
+from app.models.city import City
+from app.models.city_visit import CityVisit
+from app.models.flight import Flight
+from app.models.trip import Trip
+
+from app.domain.geographic_distance import (
+    great_circle_distance_km,
+)
 
 
 TEST_PASSWORD = "correct-password-123"
@@ -295,3 +304,287 @@ def test_geographic_coverage_supports_mobile_authentication(
 
     assert response.status_code == 200
     assert response.json()["world"]["explored"] == 3
+
+
+def seed_overview_records(
+    client: TestClient,
+) -> None:
+    """Add travel records used by Overview integration tests."""
+
+    override = client.app.dependency_overrides[get_db]
+
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        first_user = session.query(User).filter_by(username="goncalo").one()
+
+        second_user = session.query(User).filter_by(username="anotheruser").one()
+
+        session.add_all(
+            [
+                City(
+                    id=2267057,
+                    country_code="PT",
+                    name="Lisbon",
+                    ascii_name="Lisbon",
+                    latitude=38.7167,
+                    longitude=-9.1333,
+                    population=517802,
+                    feature_code="PPLC",
+                ),
+                City(
+                    id=2735943,
+                    country_code="PT",
+                    name="Porto",
+                    ascii_name="Porto",
+                    latitude=41.1496,
+                    longitude=-8.6109,
+                    population=249633,
+                    feature_code="PPLA",
+                ),
+                City(
+                    id=2988507,
+                    country_code="FR",
+                    name="Paris",
+                    ascii_name="Paris",
+                    latitude=48.8534,
+                    longitude=2.3488,
+                    population=2138551,
+                    feature_code="PPLC",
+                ),
+                Airport(
+                    id=1,
+                    ident="LPPT",
+                    iata_code="LIS",
+                    icao_code="LPPT",
+                    name="Lisbon Airport",
+                    country_code="PT",
+                    latitude=38.7742,
+                    longitude=-9.1342,
+                    type="large_airport",
+                    scheduled_service=True,
+                ),
+                Airport(
+                    id=2,
+                    ident="LPPR",
+                    iata_code="OPO",
+                    icao_code="LPPR",
+                    name="Porto Airport",
+                    country_code="PT",
+                    latitude=41.2481,
+                    longitude=-8.6814,
+                    type="large_airport",
+                    scheduled_service=True,
+                ),
+                Airport(
+                    id=3,
+                    ident="UNKNOWN-TEST",
+                    name="Airport Without Coordinates",
+                    country_code="FR",
+                    latitude=None,
+                    longitude=None,
+                    type="small_airport",
+                    scheduled_service=False,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        session.add_all(
+            [
+                CityVisit(
+                    user_id=first_user.id,
+                    city_id=2267057,
+                    started_on=date(2025, 1, 1),
+                    ended_on=date(2025, 1, 2),
+                    started_on_precision="day",
+                    ended_on_precision="day",
+                ),
+                CityVisit(
+                    user_id=first_user.id,
+                    city_id=2267057,
+                    started_on=date(2025, 2, 1),
+                    ended_on=date(2025, 2, 2),
+                    started_on_precision="day",
+                    ended_on_precision="day",
+                ),
+                Residence(
+                    user_id=first_user.id,
+                    country_code="PT",
+                    city_id=2267057,
+                    started_on=date(2020, 1, 1),
+                    ended_on=date(2021, 1, 1),
+                    started_on_precision="month",
+                    ended_on_precision="month",
+                ),
+                Residence(
+                    user_id=first_user.id,
+                    country_code="PT",
+                    city_id=2735943,
+                    started_on=date(2022, 1, 1),
+                    ended_on=date(2023, 1, 1),
+                    started_on_precision="month",
+                    ended_on_precision="month",
+                ),
+                CityVisit(
+                    user_id=second_user.id,
+                    city_id=2988507,
+                    started_on=date(2025, 6, 1),
+                    ended_on=date(2025, 6, 5),
+                    started_on_precision="day",
+                    ended_on_precision="day",
+                ),
+                Trip(
+                    user_id=first_user.id,
+                    name="Portugal Trip",
+                ),
+                Trip(
+                    user_id=first_user.id,
+                    name="Another Trip",
+                ),
+                Trip(
+                    user_id=second_user.id,
+                    name="Other User Trip",
+                ),
+                Flight(
+                    user_id=first_user.id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2025, 8, 1),
+                    status="flown",
+                ),
+                Flight(
+                    user_id=first_user.id,
+                    departure_airport_id=2,
+                    arrival_airport_id=1,
+                    departure_on=date(2025, 8, 5),
+                    status="flown",
+                ),
+                Flight(
+                    user_id=first_user.id,
+                    departure_airport_id=1,
+                    arrival_airport_id=3,
+                    departure_on=date(2025, 9, 1),
+                    status="flown",
+                ),
+                Flight(
+                    user_id=first_user.id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2027, 1, 1),
+                    status="planned",
+                ),
+                Flight(
+                    user_id=second_user.id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2025, 7, 1),
+                    status="flown",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+
+def test_statistics_overview_aggregates_personal_history(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["exploration"]["world"] == {
+        "explored": 3,
+        "total": 5,
+        "percentage": 60.0,
+    }
+
+    summary = payload["summary"]
+
+    assert summary["countries"] == 3
+    assert summary["cities"] == 2
+    assert summary["continents"] == 1
+
+    assert summary["flights"] == 3
+    assert summary["trips"] == 2
+
+    # Two flown flights have valid coordinates.
+    # The third has an airport without coordinates.
+    # Planned flights are excluded.
+    assert summary["flights_with_distance"] == 2
+
+    single_distance = great_circle_distance_km(
+        start_latitude=38.7742,
+        start_longitude=-9.1342,
+        end_latitude=41.2481,
+        end_longitude=-8.6814,
+    )
+
+    assert summary["distance_km"] == pytest.approx(
+        round(single_distance * 2, 1),
+        abs=0.1,
+    )
+
+
+def test_statistics_overview_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/overview")
+
+    assert response.status_code == 200
+
+    summary = response.json()["summary"]
+
+    assert summary["countries"] == 1
+    assert summary["cities"] == 1
+    assert summary["continents"] == 1
+
+    assert summary["flights"] == 1
+    assert summary["trips"] == 1
+
+    assert summary["flights_with_distance"] == 1
+
+
+def test_statistics_overview_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/overview")
+
+    assert response.status_code == 401
+
+
+def test_statistics_overview_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/overview",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["summary"]["flights"] == 3

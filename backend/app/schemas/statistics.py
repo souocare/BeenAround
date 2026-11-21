@@ -22,3 +22,25 @@ class GeographicCoverageResponse(BaseModel):
 
     world: GeographicCoverageCount
     continents: list[ContinentCoverage]
+
+
+class StatisticsOverviewSummary(BaseModel):
+    """Main indicators displayed in the Statistics Overview."""
+
+    countries: int = Field(ge=0)
+    cities: int = Field(ge=0)
+    continents: int = Field(ge=0)
+
+    flights: int = Field(ge=0)
+    trips: int = Field(ge=0)
+
+    distance_km: float = Field(ge=0)
+
+    flights_with_distance: int = Field(ge=0)
+
+
+class StatisticsOverviewResponse(BaseModel):
+    """Geographic exploration and main travel indicators."""
+
+    exploration: GeographicCoverageResponse
+    summary: StatisticsOverviewSummary

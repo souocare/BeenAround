@@ -14,6 +14,21 @@ from app.schemas.statistics import (
     GeographicCoverageCount,
     GeographicCoverageResponse,
 )
+from sqlalchemy.orm import aliased
+
+from app.domain.geographic_distance import (
+    great_circle_distance_km,
+)
+
+from app.models.airport import Airport
+from app.models.city_visit import CityVisit
+from app.models.flight import Flight
+from app.models.trip import Trip
+
+from app.schemas.statistics import (
+    StatisticsOverviewResponse,
+    StatisticsOverviewSummary,
+)
 
 
 def _coverage(
@@ -134,4 +149,128 @@ def get_geographic_coverage(
             total=world_total,
         ),
         continents=continents,
+    )
+
+
+def get_statistics_overview(
+    *,
+    session: Session,
+    user_id: UUID,
+) -> StatisticsOverviewResponse:
+    """Calculate the main statistics for one user.
+
+    Travel records are counted independently from their
+    optional Trip associations.
+
+    Geographic exploration includes visits and residences.
+    Aviation statistics include completed flights only.
+    """
+
+    # ---------------------------------------------------------
+    # 1. Geographic exploration
+    # ---------------------------------------------------------
+
+    exploration = get_geographic_coverage(
+        session=session,
+        user_id=user_id,
+    )
+
+    countries = exploration.world.explored
+
+    continents = sum(1 for continent in exploration.continents if continent.explored > 0)
+
+    # ---------------------------------------------------------
+    # 2. Unique explored cities
+    # ---------------------------------------------------------
+
+    explored_city_ids = union(
+        select(CityVisit.city_id.label("city_id")).where(CityVisit.user_id == user_id),
+        select(Residence.city_id.label("city_id")).where(
+            Residence.user_id == user_id,
+            Residence.city_id.is_not(None),
+        ),
+    ).subquery()
+
+    cities = session.scalar(select(func.count()).select_from(explored_city_ids)) or 0
+
+    # ---------------------------------------------------------
+    # 3. Trips
+    # ---------------------------------------------------------
+
+    trips = session.scalar(select(func.count(Trip.id)).where(Trip.user_id == user_id)) or 0
+
+    # ---------------------------------------------------------
+    # 4. Completed flights and geographic distance
+    # ---------------------------------------------------------
+
+    departure_airport = aliased(Airport)
+    arrival_airport = aliased(Airport)
+
+    flight_rows = session.execute(
+        select(
+            departure_airport.latitude,
+            departure_airport.longitude,
+            arrival_airport.latitude,
+            arrival_airport.longitude,
+        )
+        .select_from(Flight)
+        .join(
+            departure_airport,
+            Flight.departure_airport_id == departure_airport.id,
+        )
+        .join(
+            arrival_airport,
+            Flight.arrival_airport_id == arrival_airport.id,
+        )
+        .where(
+            Flight.user_id == user_id,
+            Flight.status == "flown",
+        )
+    ).all()
+
+    flights = len(flight_rows)
+
+    distance_km = 0.0
+    flights_with_distance = 0
+
+    for (
+        departure_latitude,
+        departure_longitude,
+        arrival_latitude,
+        arrival_longitude,
+    ) in flight_rows:
+        coordinates = (
+            departure_latitude,
+            departure_longitude,
+            arrival_latitude,
+            arrival_longitude,
+        )
+
+        if any(value is None for value in coordinates):
+            continue
+
+        distance_km += great_circle_distance_km(
+            start_latitude=departure_latitude,
+            start_longitude=departure_longitude,
+            end_latitude=arrival_latitude,
+            end_longitude=arrival_longitude,
+        )
+
+        flights_with_distance += 1
+
+    # ---------------------------------------------------------
+    # 5. Response
+    # ---------------------------------------------------------
+
+    return StatisticsOverviewResponse(
+        exploration=exploration,
+        summary=StatisticsOverviewSummary(
+            countries=countries,
+            cities=cities,
+            continents=continents,
+            flights=flights,
+            trips=trips,
+            distance_km=round(distance_km, 1),
+            flights_with_distance=flights_with_distance,
+        ),
     )
