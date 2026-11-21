@@ -41,68 +41,65 @@ class _StatisticsViewState extends State<_StatisticsView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return ColoredBox(
-      color: colors.surface,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        children: [
-          Text(
-            'Statistics',
-            style: theme.textTheme.headlineLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-            ),
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      children: [
+        Text(
+          'Statistics',
+          style: theme.textTheme.headlineLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.8,
           ),
+        ),
 
-          const SizedBox(height: 6),
+        const SizedBox(height: 6),
 
-          Text(
-            'Your world, by the numbers.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
+        Text(
+          'Your world, by the numbers.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
+        ),
 
-          const SizedBox(height: 28),
+        const SizedBox(height: 28),
 
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<_StatisticsSection>(
-              segments: const [
-                ButtonSegment(
-                  value: _StatisticsSection.overview,
-                  label: Text('Overview'),
-                ),
-                ButtonSegment(
-                  value: _StatisticsSection.geography,
-                  label: Text('Geography'),
-                ),
-                ButtonSegment(
-                  value: _StatisticsSection.aviation,
-                  label: Text('Aviation'),
-                ),
-                ButtonSegment(
-                  value: _StatisticsSection.trips,
-                  label: Text('Trips'),
-                ),
-              ],
-              selected: {_selectedSection},
-              onSelectionChanged: (selection) {
-                setState(() {
-                  _selectedSection = selection.first;
-                });
-              },
-            ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SegmentedButton<_StatisticsSection>(
+            segments: const [
+              ButtonSegment(
+                value: _StatisticsSection.overview,
+                label: Text('Overview'),
+              ),
+              ButtonSegment(
+                value: _StatisticsSection.geography,
+                label: Text('Geography'),
+              ),
+              ButtonSegment(
+                value: _StatisticsSection.aviation,
+                label: Text('Aviation'),
+              ),
+              ButtonSegment(
+                value: _StatisticsSection.trips,
+                label: Text('Trips'),
+              ),
+            ],
+            selected: {_selectedSection},
+            onSelectionChanged: (selection) {
+              setState(() {
+                _selectedSection = selection.first;
+              });
+            },
           ),
+        ),
 
-          const SizedBox(height: 28),
+        const SizedBox(height: 28),
 
-          if (_selectedSection == _StatisticsSection.overview)
-            const _OverviewContent()
-          else
-            const _StatisticsSectionPlaceholder(),
-        ],
-      ),
+        if (_selectedSection == _StatisticsSection.overview)
+          const _OverviewContent()
+        else
+          const _StatisticsSectionPlaceholder(),
+      ],
     );
   }
 }
