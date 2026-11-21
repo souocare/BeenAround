@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password
@@ -24,6 +25,10 @@ from app.models.city import City
 from app.models.city_visit import CityVisit
 from app.models.flight import Flight
 from app.models.trip import Trip
+from app.models.airline import Airline
+from app.models.trip_city_visit import TripCityVisit
+from app.models.trip_country_visit import TripCountryVisit
+from app.models.trip_flight import TripFlight
 
 from app.domain.geographic_distance import (
     great_circle_distance_km,
@@ -799,21 +804,19 @@ def test_statistics_geography_highlights(
 
     assert response.status_code == 200
 
-    assert response.json() == {
-        "geography": {
-            "most_visited_country": {
-                "country_code": "PT",
-                "country_name": "Portugal",
-                "visit_count": 2,
-            },
-            "most_visited_city": {
-                "city_id": 2267057,
-                "city_name": "Lisbon",
-                "country_code": "PT",
-                "visit_count": 2,
-            },
-            "countries_lived_in": 2,
-        }
+    assert response.json()["geography"] == {
+        "most_visited_country": {
+            "country_code": "PT",
+            "country_name": "Portugal",
+            "visit_count": 2,
+        },
+        "most_visited_city": {
+            "city_id": 2267057,
+            "city_name": "Lisbon",
+            "country_code": "PT",
+            "visit_count": 2,
+        },
+        "countries_lived_in": 2,
     }
 
 
@@ -831,21 +834,19 @@ def test_statistics_geography_highlights_isolated_between_users(
 
     assert response.status_code == 200
 
-    assert response.json() == {
-        "geography": {
-            "most_visited_country": {
-                "country_code": "BR",
-                "country_name": "Brazil",
-                "visit_count": 1,
-            },
-            "most_visited_city": {
-                "city_id": 2988507,
-                "city_name": "Paris",
-                "country_code": "FR",
-                "visit_count": 1,
-            },
-            "countries_lived_in": 0,
-        }
+    assert response.json()["geography"] == {
+        "most_visited_country": {
+            "country_code": "BR",
+            "country_name": "Brazil",
+            "visit_count": 1,
+        },
+        "most_visited_city": {
+            "city_id": 2988507,
+            "city_name": "Paris",
+            "country_code": "FR",
+            "visit_count": 1,
+        },
+        "countries_lived_in": 0,
     }
 
 
@@ -870,3 +871,501 @@ def test_statistics_highlights_supports_mobile_authentication(
     assert response.status_code == 200
 
     assert response.json()["geography"]["countries_lived_in"] == 2
+
+
+def test_statistics_aviation_highlights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    aviation = response.json()["aviation"]
+
+    assert aviation["most_used_airport"] == {
+        "airport_id": 1,
+        "airport_name": "Lisbon Airport",
+        "iata_code": "LIS",
+        "icao_code": "LPPT",
+        "movement_count": 3,
+    }
+
+    # No completed flight has an airline assigned.
+    assert aviation["most_flown_airline"] is None
+
+    longest_flight = aviation["longest_flight"]
+
+    assert longest_flight is not None
+
+    assert {
+        longest_flight["departure_airport_code"],
+        longest_flight["arrival_airport_code"],
+    } == {"LIS", "OPO"}
+
+    assert longest_flight["distance_km"] == 277.8
+
+
+def test_statistics_aviation_highlights_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    aviation = response.json()["aviation"]
+
+    assert aviation["most_used_airport"] == {
+        "airport_id": 1,
+        "airport_name": "Lisbon Airport",
+        "iata_code": "LIS",
+        "icao_code": "LPPT",
+        "movement_count": 1,
+    }
+
+    assert aviation["most_flown_airline"] is None
+
+    assert aviation["longest_flight"] is not None
+    assert aviation["longest_flight"]["distance_km"] == 277.8
+
+
+def test_statistics_aviation_highlights_groups_airline_names(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        airline = Airline(
+            name="Ryanair",
+            iata_code="FR",
+        )
+
+        session.add(airline)
+        session.flush()
+
+        # First completed flight: airline selected from catalog.
+        catalog_flight = (
+            session.query(Flight)
+            .filter_by(
+                user_id=user.id,
+                departure_on=date(2025, 8, 1),
+            )
+            .one()
+        )
+
+        catalog_flight.airline_id = airline.id
+
+        # Second completed flight: manually entered airline.
+        manual_flight = (
+            session.query(Flight)
+            .filter_by(
+                user_id=user.id,
+                departure_on=date(2025, 8, 5),
+            )
+            .one()
+        )
+
+        manual_flight.airline_name = "RYANAIR"
+
+        # Third completed flight has no airline.
+        # It must not participate in the ranking.
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    most_flown_airline = response.json()["aviation"]["most_flown_airline"]
+
+    assert most_flown_airline is not None
+    assert most_flown_airline["airline_name"].casefold() == "ryanair"
+    assert most_flown_airline["flight_count"] == 2
+
+
+def test_statistics_aviation_highlights_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["aviation"] == {
+        "most_used_airport": None,
+        "most_flown_airline": None,
+        "longest_flight": None,
+    }
+
+
+def test_statistics_trips_highlights_without_eligible_trips(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"] == {
+        "most_destinations_trip": None,
+        "most_flights_trip": None,
+        "longest_trip": None,
+    }
+
+
+def test_statistics_trips_highlights_longest_trip(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        short_trip = Trip(
+            user_id=user.id,
+            name="Weekend",
+            started_on=date(2025, 5, 10),
+            started_on_precision="day",
+            ended_on=date(2025, 5, 11),
+            ended_on_precision="day",
+        )
+
+        long_trip = Trip(
+            user_id=user.id,
+            name="Summer Holiday",
+            started_on=date(2025, 7, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 7, 10),
+            ended_on_precision="day",
+        )
+
+        session.add_all([short_trip, long_trip])
+        session.flush()
+
+        expected_trip_id = str(long_trip.id)
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["longest_trip"] == {
+        "trip_id": expected_trip_id,
+        "trip_name": "Summer Holiday",
+        "duration_days": 10,
+    }
+
+
+def test_statistics_trips_highlights_excludes_partial_dates(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        trip = Trip(
+            user_id=user.id,
+            name="Approximate Trip",
+            started_on=date(2024, 1, 1),
+            started_on_precision="year",
+            ended_on=date(2025, 1, 1),
+            ended_on_precision="year",
+        )
+
+        session.add(trip)
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["longest_trip"] is None
+
+
+def test_statistics_trips_highlights_counts_distinct_destinations(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        trip = Trip(
+            user_id=user.id,
+            name="Portugal and Spain",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        # Portugal has two country visits in the base fixture.
+        portugal_visits = session.scalars(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user.id,
+                CountryVisit.country_code == "PT",
+            )
+        ).all()
+
+        spain_visit = session.scalars(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user.id,
+                CountryVisit.country_code == "ES",
+            )
+        ).one()
+
+        # Lisbon has two visits in seed_overview_records().
+        lisbon_visits = session.scalars(
+            select(CityVisit).where(
+                CityVisit.user_id == user.id,
+                CityVisit.city_id == 2267057,
+            )
+        ).all()
+
+        assert len(portugal_visits) == 2
+        assert len(lisbon_visits) == 2
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=visit.id,
+                )
+                for visit in portugal_visits
+            ]
+            + [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=spain_visit.id,
+                )
+            ]
+            + [
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=visit.id,
+                )
+                for visit in lisbon_visits
+            ]
+        )
+
+        expected_trip_id = str(trip.id)
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["most_destinations_trip"] == {
+        "trip_id": expected_trip_id,
+        "trip_name": "Portugal and Spain",
+        "destination_count": 2,
+    }
+
+
+def test_statistics_trips_highlights_counts_distinct_cities(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        trip = Trip(
+            user_id=user.id,
+            name="Portuguese Cities",
+        )
+
+        porto_visit = CityVisit(
+            user_id=user.id,
+            city_id=2735943,
+            started_on=date(2025, 3, 10),
+            ended_on=date(2025, 3, 12),
+            started_on_precision="day",
+            ended_on_precision="day",
+        )
+
+        session.add_all([trip, porto_visit])
+        session.flush()
+
+        lisbon_visit = session.scalars(
+            select(CityVisit).where(
+                CityVisit.user_id == user.id,
+                CityVisit.city_id == 2267057,
+            )
+        ).first()
+
+        portugal_visit = session.scalars(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user.id,
+                CountryVisit.country_code == "PT",
+            )
+        ).first()
+
+        assert lisbon_visit is not None
+        assert portugal_visit is not None
+
+        session.add_all(
+            [
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=lisbon_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=porto_visit.id,
+                ),
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=portugal_visit.id,
+                ),
+            ]
+        )
+
+        expected_trip_id = str(trip.id)
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["most_destinations_trip"] == {
+        "trip_id": expected_trip_id,
+        "trip_name": "Portuguese Cities",
+        "destination_count": 2,
+    }
+
+
+def test_statistics_trips_highlights_counts_associated_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = session.query(User).filter_by(username="goncalo").one()
+
+        trip = Trip(
+            user_id=user.id,
+            name="Flight Collection",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        flights = session.scalars(
+            select(Flight).where(Flight.user_id == user.id).order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flights) == 4
+
+        # Two completed flights and one planned flight.
+        selected_flights = [
+            flight
+            for flight in flights
+            if flight.departure_on
+            in {
+                date(2025, 8, 1),
+                date(2025, 8, 5),
+                date(2027, 1, 1),
+            }
+        ]
+
+        assert len(selected_flights) == 3
+
+        session.add_all(
+            [
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flight.id,
+                )
+                for flight in selected_flights
+            ]
+        )
+
+        expected_trip_id = str(trip.id)
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["most_flights_trip"] == {
+        "trip_id": expected_trip_id,
+        "trip_name": "Flight Collection",
+        "flight_count": 3,
+    }
