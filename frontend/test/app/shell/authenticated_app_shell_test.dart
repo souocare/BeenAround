@@ -1,6 +1,7 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 import 'package:beenaround/features/trips/domain/trip_association_repository.dart';
 import 'package:beenaround/features/trips/domain/trip_input.dart';
 import 'package:flutter/material.dart';
@@ -272,6 +273,11 @@ class FakeStatisticsRepository implements StatisticsRepository {
         flightsWithDistance: 12,
       ),
     );
+  }
+
+  @override
+  Future<StatisticsTimeline> getTimeline() async {
+    return const StatisticsTimeline(years: []);
   }
 }
 

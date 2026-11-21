@@ -4,6 +4,7 @@ import 'package:beenaround/features/statistics/application/statistics_overview_c
 import 'package:beenaround/features/statistics/application/statistics_overview_state.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
+import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class ControlledStatisticsRepository implements StatisticsRepository {
@@ -16,6 +17,13 @@ class ControlledStatisticsRepository implements StatisticsRepository {
     requests.add(completer);
 
     return completer.future;
+  }
+
+  @override
+  Future<StatisticsTimeline> getTimeline() {
+    throw UnimplementedError(
+      'Timeline is not exercised by Overview Cubit tests.',
+    );
   }
 }
 

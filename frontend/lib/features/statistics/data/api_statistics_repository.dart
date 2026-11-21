@@ -5,6 +5,7 @@ import '../../../core/network/api_error_mapper.dart';
 
 import '../domain/statistics_overview.dart';
 import '../domain/statistics_repository.dart';
+import '../domain/statistics_timeline.dart';
 
 /// Authenticated REST implementation of StatisticsRepository.
 class ApiStatisticsRepository implements StatisticsRepository {
@@ -26,6 +27,25 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return StatisticsOverview.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<StatisticsTimeline> getTimeline() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/timeline',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing Statistics Timeline response.');
+      }
+
+      return StatisticsTimeline.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }

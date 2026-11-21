@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -149,6 +150,20 @@ class _OverviewContent extends StatelessWidget {
             const SizedBox(height: 16),
 
             StatisticsSummaryGrid(summary: overview.summary),
+
+            const SizedBox(height: 36),
+
+            Text(
+              'TRAVEL OVER TIME',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            const StatisticsTimelineSection(),
           ],
         );
       },
