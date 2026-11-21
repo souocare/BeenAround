@@ -7,6 +7,8 @@ from app.schemas.statistics import GeographicCoverageResponse
 from app.services.statistics import get_geographic_coverage
 from app.schemas.statistics import StatisticsOverviewResponse
 from app.services.statistics import get_statistics_overview
+from app.schemas.statistics import StatisticsTimelineResponse
+from app.services.statistics import get_statistics_timeline
 
 router = APIRouter(
     prefix="/statistics",
@@ -41,6 +43,22 @@ def get_my_statistics_overview(
     """Return the authenticated user's main travel statistics."""
 
     return get_statistics_overview(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/timeline",
+    response_model=StatisticsTimelineResponse,
+)
+def get_my_statistics_timeline(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> StatisticsTimelineResponse:
+    """Return annual travel activity for the authenticated user."""
+
+    return get_statistics_timeline(
         session=session,
         user_id=user.id,
     )

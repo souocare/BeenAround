@@ -44,3 +44,21 @@ class StatisticsOverviewResponse(BaseModel):
 
     exploration: GeographicCoverageResponse
     summary: StatisticsOverviewSummary
+
+
+class StatisticsTimelineYear(BaseModel):
+    """Travel activity associated with a calendar year."""
+
+    year: int = Field(ge=1, le=9999)
+
+    new_countries: int = Field(ge=0)
+
+    flights: int = Field(ge=0)
+
+    trips: int = Field(ge=0)
+
+
+class StatisticsTimelineResponse(BaseModel):
+    """Chronologically ordered annual travel activity."""
+
+    years: list[StatisticsTimelineYear]

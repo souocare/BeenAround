@@ -588,3 +588,174 @@ def test_statistics_overview_supports_mobile_authentication(
     assert response.status_code == 200
 
     assert response.json()["summary"]["flights"] == 3
+
+
+def test_statistics_timeline_uses_first_recorded_exploration(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/timeline")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "years": [
+            {
+                "year": 2020,
+                "new_countries": 1,
+                "flights": 0,
+                "trips": 0,
+            },
+            {
+                "year": 2022,
+                "new_countries": 1,
+                "flights": 0,
+                "trips": 0,
+            },
+            {
+                "year": 2025,
+                "new_countries": 1,
+                "flights": 0,
+                "trips": 0,
+            },
+        ]
+    }
+
+
+def test_statistics_timeline_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/timeline")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "years": [
+            {
+                "year": 2025,
+                "new_countries": 1,
+                "flights": 0,
+                "trips": 0,
+            }
+        ]
+    }
+
+
+def test_statistics_timeline_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/timeline")
+
+    assert response.status_code == 401
+
+
+def test_statistics_timeline_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/timeline",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    years = response.json()["years"]
+
+    assert [item["year"] for item in years] == [
+        2020,
+        2022,
+        2025,
+    ]
+
+
+def test_statistics_timeline_counts_flights_and_dated_trips(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    # Add dated Trips and a completed flight in another year.
+    # The existing Trips without start dates must not be
+    # assigned to any year.
+    override = statistics_client.app.dependency_overrides[get_db]
+    session_generator = override()
+
+    try:
+        session = next(session_generator)
+
+        user = (
+            session.query(User)
+            .filter_by(
+                username="goncalo",
+            )
+            .one()
+        )
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=user.id,
+                    name="Trip with year precision",
+                    started_on=date(2024, 1, 1),
+                    started_on_precision="year",
+                ),
+                Trip(
+                    user_id=user.id,
+                    name="Trip with day precision",
+                    started_on=date(2026, 6, 10),
+                    started_on_precision="day",
+                ),
+                Flight(
+                    user_id=user.id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2026, 6, 10),
+                    status="flown",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/timeline")
+
+    assert response.status_code == 200
+
+    years = {item["year"]: item for item in response.json()["years"]}
+
+    assert years[2024] == {
+        "year": 2024,
+        "new_countries": 0,
+        "flights": 0,
+        "trips": 1,
+    }
+
+    assert years[2025] == {
+        "year": 2025,
+        "new_countries": 1,
+        "flights": 3,
+        "trips": 0,
+    }
+
+    assert years[2026] == {
+        "year": 2026,
+        "new_countries": 0,
+        "flights": 1,
+        "trips": 1,
+    }
+
+    # The planned flight from the Overview fixture is dated 2027.
+    # Planned flights must not contribute to the timeline.
+    assert 2027 not in years

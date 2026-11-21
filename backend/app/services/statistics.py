@@ -29,6 +29,10 @@ from app.schemas.statistics import (
     StatisticsOverviewResponse,
     StatisticsOverviewSummary,
 )
+from app.schemas.statistics import (
+    StatisticsTimelineResponse,
+    StatisticsTimelineYear,
+)
 
 
 def _coverage(
@@ -273,4 +277,120 @@ def get_statistics_overview(
             distance_km=round(distance_km, 1),
             flights_with_distance=flights_with_distance,
         ),
+    )
+
+
+def get_statistics_timeline(
+    *,
+    session: Session,
+    user_id: UUID,
+) -> StatisticsTimelineResponse:
+    """Calculate annual travel activity for one user.
+
+    New countries represent the first recorded exploration year,
+    considering both country visits and residences.
+
+    Completed flights are assigned to their departure year.
+
+    Trips are assigned to their recorded start year, without
+    assuming that they have been completed.
+
+    Unknown Trip start dates are excluded from annual metrics.
+    """
+
+    # ---------------------------------------------------------
+    # 1. First recorded exploration year per country
+    # ---------------------------------------------------------
+
+    exploration_rows = session.execute(
+        union(
+            select(
+                CountryVisit.country_code.label("country_code"),
+                CountryVisit.started_on.label("started_on"),
+            ).where(
+                CountryVisit.user_id == user_id,
+            ),
+            select(
+                Residence.country_code.label("country_code"),
+                Residence.started_on.label("started_on"),
+            ).where(
+                Residence.user_id == user_id,
+            ),
+        )
+    ).all()
+
+    first_year_by_country: dict[str, int] = {}
+
+    for country_code, started_on in exploration_rows:
+        if started_on is None:
+            continue
+
+        year = started_on.year
+
+        previous_year = first_year_by_country.get(country_code)
+
+        if previous_year is None or year < previous_year:
+            first_year_by_country[country_code] = year
+
+    # ---------------------------------------------------------
+    # 2. Annual new countries
+    # ---------------------------------------------------------
+
+    new_countries_by_year: dict[int, int] = {}
+
+    for year in first_year_by_country.values():
+        new_countries_by_year[year] = new_countries_by_year.get(year, 0) + 1
+
+    # ---------------------------------------------------------
+    # 3. Completed flights by departure year
+    # ---------------------------------------------------------
+
+    flight_dates = session.scalars(
+        select(Flight.departure_on).where(
+            Flight.user_id == user_id,
+            Flight.status == "flown",
+        )
+    ).all()
+
+    flights_by_year: dict[int, int] = {}
+
+    for departure_on in flight_dates:
+        year = departure_on.year
+
+        flights_by_year[year] = flights_by_year.get(year, 0) + 1
+
+    # ---------------------------------------------------------
+    # 4. Trips by recorded start year
+    # ---------------------------------------------------------
+
+    trip_dates = session.scalars(
+        select(Trip.started_on).where(
+            Trip.user_id == user_id,
+            Trip.started_on.is_not(None),
+        )
+    ).all()
+
+    trips_by_year: dict[int, int] = {}
+
+    for started_on in trip_dates:
+        year = started_on.year
+
+        trips_by_year[year] = trips_by_year.get(year, 0) + 1
+
+    # ---------------------------------------------------------
+    # 5. Combine available years
+    # ---------------------------------------------------------
+
+    years = sorted(set(new_countries_by_year) | set(flights_by_year) | set(trips_by_year))
+
+    return StatisticsTimelineResponse(
+        years=[
+            StatisticsTimelineYear(
+                year=year,
+                new_countries=new_countries_by_year.get(year, 0),
+                flights=flights_by_year.get(year, 0),
+                trips=trips_by_year.get(year, 0),
+            )
+            for year in years
+        ]
     )
