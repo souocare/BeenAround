@@ -9,6 +9,12 @@ from app.schemas.statistics import StatisticsOverviewResponse
 from app.services.statistics import get_statistics_overview
 from app.schemas.statistics import StatisticsTimelineResponse
 from app.services.statistics import get_statistics_timeline
+from app.schemas.statistics_highlights import (
+    StatisticsHighlightsResponse,
+)
+from app.services.statistics_highlights import (
+    get_statistics_highlights,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -59,6 +65,22 @@ def get_my_statistics_timeline(
     """Return annual travel activity for the authenticated user."""
 
     return get_statistics_timeline(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/highlights",
+    response_model=StatisticsHighlightsResponse,
+)
+def get_my_statistics_highlights(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> StatisticsHighlightsResponse:
+    """Return personal travel highlights for the authenticated user."""
+
+    return get_statistics_highlights(
         session=session,
         user_id=user.id,
     )

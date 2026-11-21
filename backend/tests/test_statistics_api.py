@@ -786,3 +786,87 @@ def test_statistics_timeline_counts_first_city_visits_only(
     # Paris belongs to another user.
     # It cannot increase this user's New Cities count.
     assert years[2025]["new_cities"] == 1
+
+
+def test_statistics_geography_highlights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "geography": {
+            "most_visited_country": {
+                "country_code": "PT",
+                "country_name": "Portugal",
+                "visit_count": 2,
+            },
+            "most_visited_city": {
+                "city_id": 2267057,
+                "city_name": "Lisbon",
+                "country_code": "PT",
+                "visit_count": 2,
+            },
+            "countries_lived_in": 2,
+        }
+    }
+
+
+def test_statistics_geography_highlights_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "geography": {
+            "most_visited_country": {
+                "country_code": "BR",
+                "country_name": "Brazil",
+                "visit_count": 1,
+            },
+            "most_visited_city": {
+                "city_id": 2988507,
+                "city_name": "Paris",
+                "country_code": "FR",
+                "visit_count": 1,
+            },
+            "countries_lived_in": 0,
+        }
+    }
+
+
+def test_statistics_highlights_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 401
+
+
+def test_statistics_highlights_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/highlights",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["geography"]["countries_lived_in"] == 2
