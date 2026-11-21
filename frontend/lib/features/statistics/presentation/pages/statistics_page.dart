@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../../app/widgets/app_error_state.dart';
+import '../../../../app/widgets/app_loading_state.dart';
+
+import '../../application/statistics_overview_cubit.dart';
+import '../../application/statistics_overview_state.dart';
+import '../../domain/statistics_repository.dart';
+
+import '../widgets/world_exploration_card.dart';
+
+enum _StatisticsSection { overview, geography, aviation, trips }
+
+class StatisticsPage extends StatelessWidget {
+  const StatisticsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => StatisticsOverviewCubit(
+        repository: context.read<StatisticsRepository>(),
+      )..load(),
+      child: const _StatisticsView(),
+    );
+  }
+}
+
+class _StatisticsView extends StatefulWidget {
+  const _StatisticsView();
+
+  @override
+  State<_StatisticsView> createState() => _StatisticsViewState();
+}
+
+class _StatisticsViewState extends State<_StatisticsView> {
+  _StatisticsSection _selectedSection = _StatisticsSection.overview;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return ColoredBox(
+      color: colors.surface,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        children: [
+          Text(
+            'Statistics',
+            style: theme.textTheme.headlineLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.8,
+            ),
+          ),
+
+          const SizedBox(height: 6),
+
+          Text(
+            'Your world, by the numbers.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+
+          const SizedBox(height: 28),
+
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<_StatisticsSection>(
+              segments: const [
+                ButtonSegment(
+                  value: _StatisticsSection.overview,
+                  label: Text('Overview'),
+                ),
+                ButtonSegment(
+                  value: _StatisticsSection.geography,
+                  label: Text('Geography'),
+                ),
+                ButtonSegment(
+                  value: _StatisticsSection.aviation,
+                  label: Text('Aviation'),
+                ),
+                ButtonSegment(
+                  value: _StatisticsSection.trips,
+                  label: Text('Trips'),
+                ),
+              ],
+              selected: {_selectedSection},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  _selectedSection = selection.first;
+                });
+              },
+            ),
+          ),
+
+          const SizedBox(height: 28),
+
+          if (_selectedSection == _StatisticsSection.overview)
+            const _OverviewContent()
+          else
+            const _StatisticsSectionPlaceholder(),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewContent extends StatelessWidget {
+  const _OverviewContent();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<StatisticsOverviewCubit, StatisticsOverviewState>(
+      builder: (context, state) {
+        if (state.isLoading && state.overview == null) {
+          return const AppLoadingState(
+            message: 'Loading your travel statistics...',
+          );
+        }
+
+        if (state.hasError) {
+          return AppErrorState(
+            message: state.errorMessage ?? 'Unable to load your statistics.',
+            onRetry: context.read<StatisticsOverviewCubit>().refresh,
+          );
+        }
+
+        final overview = state.overview;
+
+        if (overview == null) {
+          return const AppLoadingState();
+        }
+
+        return WorldExplorationCard(exploration: overview.exploration);
+      },
+    );
+  }
+}
+
+class _StatisticsSectionPlaceholder extends StatelessWidget {
+  const _StatisticsSectionPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 56),
+      child: Column(
+        children: [
+          Icon(
+            Icons.insights_outlined,
+            size: 42,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+
+          const SizedBox(height: 16),
+
+          Text(
+            'More statistics coming soon',
+            style: theme.textTheme.titleMedium,
+          ),
+        ],
+      ),
+    );
+  }
+}

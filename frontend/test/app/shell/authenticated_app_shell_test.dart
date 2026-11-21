@@ -43,6 +43,8 @@ import 'package:beenaround/features/trips/domain/trip.dart';
 import 'package:beenaround/features/trips/domain/trip_repository.dart';
 
 import '../../features/trips/application/trip_associations_cubit_test.dart';
+import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
+import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 
 class FakeCountriesRepository implements CountriesRepository {
   @override
@@ -239,6 +241,40 @@ class FakeTripRepository implements TripRepository {
   }
 }
 
+class FakeStatisticsRepository implements StatisticsRepository {
+  @override
+  Future<StatisticsOverview> getOverview() async {
+    return const StatisticsOverview(
+      exploration: StatisticsExploration(
+        world: GeographicCoverage(explored: 3, total: 249, percentage: 1.2),
+        continents: [
+          ContinentCoverage(
+            name: 'Europe',
+            explored: 2,
+            total: 51,
+            percentage: 3.92,
+          ),
+          ContinentCoverage(
+            name: 'Asia',
+            explored: 1,
+            total: 53,
+            percentage: 1.89,
+          ),
+        ],
+      ),
+      summary: StatisticsOverviewSummary(
+        countries: 3,
+        cities: 8,
+        continents: 2,
+        flights: 12,
+        trips: 4,
+        distanceKm: 25680,
+        flightsWithDistance: 12,
+      ),
+    );
+  }
+}
+
 void main() {
   late ThemeCubit themeCubit;
   const user = AuthenticatedUser(
@@ -289,6 +325,9 @@ void main() {
           ),
           RepositoryProvider<TripRepository>(
             create: (_) => FakeTripRepository(),
+          ),
+          RepositoryProvider<StatisticsRepository>(
+            create: (_) => FakeStatisticsRepository(),
           ),
           RepositoryProvider<TripAssociationRepository>(
             create: (_) => FakeTripAssociationRepository(),
@@ -361,7 +400,7 @@ void main() {
 
       final destinations = <String, String>{
         'Trips': 'Every journey tells a story.',
-        'Statistics': 'Explore your travel statistics.',
+        'Statistics': 'Your world, by the numbers.',
       };
 
       for (final entry in destinations.entries) {
@@ -431,7 +470,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Statistics'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Explore your travel statistics.'), findsOneWidget);
+      expect(find.text('Your world, by the numbers.'), findsOneWidget);
     });
 
     testWidgets('switching layout preserves selected destination', (
@@ -589,7 +628,7 @@ void main() {
 
       await tester.tap(find.text('Statistics'));
       await tester.pumpAndSettle();
-      expect(find.text('Explore your travel statistics.'), findsOneWidget);
+      expect(find.text('Your world, by the numbers.'), findsOneWidget);
 
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
@@ -751,6 +790,30 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+    testWidgets('Statistics displays geographic exploration', (tester) async {
+      await pumpShell(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Statistics'),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Your world, by the numbers.'), findsOneWidget);
+
+      expect(find.byKey(const Key('worldExplorationCard')), findsOneWidget);
+
+      expect(find.text('World'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('explorationNext')));
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Europe'), findsOneWidget);
     });
   });
 }

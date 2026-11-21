@@ -10,6 +10,7 @@ import '../../features/trips/presentation/pages/trips_page.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/foundation.dart';
 import '../../features/map/presentation/pages/map_page.dart';
+import '../../features/statistics/presentation/pages/statistics_page.dart';
 
 class AuthenticatedAppShell extends StatefulWidget {
   const AuthenticatedAppShell({
@@ -170,11 +171,7 @@ class _AuthenticatedAppShellState extends State<AuthenticatedAppShell> {
       AppDestination.trips => const TripsPage(),
       AppDestination.map =>
         widget.mapPageBuilder?.call(context) ?? const MapPage(),
-      AppDestination.statistics => const _DestinationPlaceholder(
-        title: 'Statistics',
-        subtitle: 'Explore your travel statistics.',
-        icon: Icons.bar_chart_outlined,
-      ),
+      AppDestination.statistics => const StatisticsPage(),
       AppDestination.profile => _ProfilePlaceholder(
         user: widget.user,
         onLogout: widget.onLogout,
