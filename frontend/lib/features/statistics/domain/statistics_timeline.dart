@@ -3,6 +3,7 @@ class StatisticsTimelineYear {
   const StatisticsTimelineYear({
     required this.year,
     required this.newCountries,
+    required this.newCities,
     required this.flights,
     required this.trips,
   });
@@ -11,6 +12,7 @@ class StatisticsTimelineYear {
     return StatisticsTimelineYear(
       year: (json['year'] as num).toInt(),
       newCountries: (json['new_countries'] as num).toInt(),
+      newCities: (json['new_cities'] as num).toInt(),
       flights: (json['flights'] as num).toInt(),
       trips: (json['trips'] as num).toInt(),
     );
@@ -18,6 +20,7 @@ class StatisticsTimelineYear {
 
   final int year;
   final int newCountries;
+  final int newCities;
   final int flights;
   final int trips;
 }

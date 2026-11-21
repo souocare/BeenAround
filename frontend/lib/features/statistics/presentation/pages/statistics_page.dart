@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/statistics_tab_selector.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -44,7 +45,7 @@ class _StatisticsViewState extends State<_StatisticsView> {
     final colors = theme.colorScheme;
 
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 120),
       children: [
         Text(
           'Statistics',
@@ -65,34 +66,28 @@ class _StatisticsViewState extends State<_StatisticsView> {
 
         const SizedBox(height: 28),
 
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SegmentedButton<_StatisticsSection>(
-            segments: const [
-              ButtonSegment(
-                value: _StatisticsSection.overview,
-                label: Text('Overview'),
-              ),
-              ButtonSegment(
-                value: _StatisticsSection.geography,
-                label: Text('Geography'),
-              ),
-              ButtonSegment(
-                value: _StatisticsSection.aviation,
-                label: Text('Aviation'),
-              ),
-              ButtonSegment(
-                value: _StatisticsSection.trips,
-                label: Text('Trips'),
-              ),
-            ],
-            selected: {_selectedSection},
-            onSelectionChanged: (selection) {
-              setState(() {
-                _selectedSection = selection.first;
-              });
-            },
-          ),
+        StatisticsTabSelector<_StatisticsSection>(
+          tabs: const [
+            StatisticsTab(
+              value: _StatisticsSection.overview,
+              label: 'Overview',
+            ),
+            StatisticsTab(
+              value: _StatisticsSection.geography,
+              label: 'Geography',
+            ),
+            StatisticsTab(
+              value: _StatisticsSection.aviation,
+              label: 'Aviation',
+            ),
+            StatisticsTab(value: _StatisticsSection.trips, label: 'Trips'),
+          ],
+          selected: _selectedSection,
+          onChanged: (section) {
+            setState(() {
+              _selectedSection = section;
+            });
+          },
         ),
 
         const SizedBox(height: 28),

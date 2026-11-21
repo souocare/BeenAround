@@ -3,8 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../domain/statistics_timeline.dart';
+import 'statistics_tab_selector.dart';
 
-enum TravelTimelineMetric { newCountries, flights, trips }
+enum TravelTimelineMetric { newCountries, newCities, flights, trips }
 
 class TravelTimelineChart extends StatefulWidget {
   const TravelTimelineChart({required this.timeline, super.key});
@@ -20,15 +21,26 @@ class _TravelTimelineChartState extends State<TravelTimelineChart> {
 
   String _labelFor(TravelTimelineMetric metric) {
     return switch (metric) {
-      TravelTimelineMetric.newCountries => 'New Countries',
+      TravelTimelineMetric.newCountries => 'Countries',
+      TravelTimelineMetric.newCities => 'Cities',
       TravelTimelineMetric.flights => 'Flights',
       TravelTimelineMetric.trips => 'Trips',
+    };
+  }
+
+  String _descriptionFor(TravelTimelineMetric metric) {
+    return switch (metric) {
+      TravelTimelineMetric.newCountries => 'New countries visited each year',
+      TravelTimelineMetric.newCities => 'New cities visited each year',
+      TravelTimelineMetric.flights => 'Flights completed each year',
+      TravelTimelineMetric.trips => 'Trips starting each year',
     };
   }
 
   int _valueFor(StatisticsTimelineYear year, TravelTimelineMetric metric) {
     return switch (metric) {
       TravelTimelineMetric.newCountries => year.newCountries,
+      TravelTimelineMetric.newCities => year.newCities,
       TravelTimelineMetric.flights => year.flights,
       TravelTimelineMetric.trips => year.trips,
     };
@@ -38,8 +50,8 @@ class _TravelTimelineChartState extends State<TravelTimelineChart> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
-    final years = widget.timeline.years;
+    final years = widget.timeline.years.toList()
+      ..sort((a, b) => b.year.compareTo(a.year));
 
     if (years.isEmpty) {
       return Padding(
@@ -66,67 +78,69 @@ class _TravelTimelineChartState extends State<TravelTimelineChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // --------------------------------------------------
-        // Metric selection
-        // --------------------------------------------------
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SegmentedButton<TravelTimelineMetric>(
-            segments: const [
-              ButtonSegment(
-                value: TravelTimelineMetric.newCountries,
-                label: Text('New Countries'),
-              ),
-              ButtonSegment(
-                value: TravelTimelineMetric.flights,
-                label: Text('Flights'),
-              ),
-              ButtonSegment(
-                value: TravelTimelineMetric.trips,
-                label: Text('Trips'),
-              ),
-            ],
-            selected: {_selectedMetric},
-            onSelectionChanged: (selection) {
-              setState(() {
-                _selectedMetric = selection.first;
-              });
-            },
+        StatisticsTabSelector<TravelTimelineMetric>(
+          tabs: const [
+            StatisticsTab(
+              value: TravelTimelineMetric.newCountries,
+              label: 'Countries',
+            ),
+            StatisticsTab(
+              value: TravelTimelineMetric.newCities,
+
+              label: 'Cities',
+            ),
+            StatisticsTab(
+              value: TravelTimelineMetric.flights,
+              label: 'Flights',
+            ),
+            StatisticsTab(value: TravelTimelineMetric.trips, label: 'Trips'),
+          ],
+          selected: _selectedMetric,
+          onChanged: (metric) {
+            setState(() {
+              _selectedMetric = metric;
+            });
+          },
+        ),
+
+        const SizedBox(height: 14),
+
+        Text(
+          _descriptionFor(_selectedMetric),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
         ),
 
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
 
-        // --------------------------------------------------
-        // Annual chart
-        // --------------------------------------------------
         LayoutBuilder(
           builder: (context, constraints) {
-            const barWidth = 48.0;
+            const itemWidth = 54.0;
             const spacing = 12.0;
 
-            final chartWidth = math.max(
-              constraints.maxWidth,
-              years.length * (barWidth + spacing),
-            );
+            final minimumWidth = years.length * (itemWidth + spacing);
+
+            final chartWidth = math.max(constraints.maxWidth, minimumWidth);
 
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
                 width: chartWidth,
-                height: 230,
+                height: 224,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     for (final year in years)
                       SizedBox(
-                        width: barWidth,
+                        width: itemWidth,
                         child: _YearBar(
                           year: year.year,
                           value: _valueFor(year, _selectedMetric),
                           maximum: maxValue,
                           color: colors.primary,
+                          onBarColor: colors.onPrimary,
                           reduceMotion: reduceMotion,
                           metricLabel: _labelFor(_selectedMetric),
                         ),
@@ -148,6 +162,7 @@ class _YearBar extends StatelessWidget {
     required this.value,
     required this.maximum,
     required this.color,
+    required this.onBarColor,
     required this.reduceMotion,
     required this.metricLabel,
   });
@@ -156,61 +171,73 @@ class _YearBar extends StatelessWidget {
   final int value;
   final int maximum;
   final Color color;
+  final Color onBarColor;
   final bool reduceMotion;
   final String metricLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
-    const maxBarHeight = 150.0;
+    const maxBarHeight = 168.0;
+    const minimumPositiveHeight = 34.0;
 
     final ratio = maximum > 0 ? value / maximum : 0.0;
 
-    final barHeight = maxBarHeight * ratio;
+    final barHeight = value == 0
+        ? 0.0
+        : math.max(minimumPositiveHeight, maxBarHeight * ratio);
 
     return Semantics(
       label: '$year: $value $metricLabel',
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Text(
-            '$value',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-
-          const SizedBox(height: 8),
-
           SizedBox(
             height: maxBarHeight,
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: AnimatedContainer(
-                key: Key('timelineBar_$year'),
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 350),
-                curve: Curves.easeOutCubic,
-                width: 30,
-                height: barHeight,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(7),
-                  ),
-                ),
-              ),
+              child: value == 0
+                  ? Text(
+                      '0',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    )
+                  : AnimatedContainer(
+                      key: Key('timelineBar_$year'),
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 350),
+                      curve: Curves.easeOutCubic,
+                      width: 42,
+                      height: barHeight,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(9),
+                        ),
+                      ),
+                      child: Text(
+                        '$value',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: onBarColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
             ),
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           Text(
             '$year',
             style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

@@ -6,8 +6,20 @@ void main() {
   test('parses annual travel activity', () {
     final timeline = StatisticsTimeline.fromJson({
       'years': [
-        {'year': 2024, 'new_countries': 3, 'flights': 8, 'trips': 2},
-        {'year': 2025, 'new_countries': 5, 'flights': 12, 'trips': 4},
+        {
+          'year': 2024,
+          'new_countries': 3,
+          'new_cities': 6,
+          'flights': 8,
+          'trips': 2,
+        },
+        {
+          'year': 2025,
+          'new_countries': 5,
+          'new_cities': 9,
+          'flights': 12,
+          'trips': 4,
+        },
       ],
     });
 

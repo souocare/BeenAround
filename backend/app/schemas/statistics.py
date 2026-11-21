@@ -52,9 +52,9 @@ class StatisticsTimelineYear(BaseModel):
     year: int = Field(ge=1, le=9999)
 
     new_countries: int = Field(ge=0)
+    new_cities: int = Field(ge=0)
 
     flights: int = Field(ge=0)
-
     trips: int = Field(ge=0)
 
 

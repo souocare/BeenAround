@@ -590,7 +590,7 @@ def test_statistics_overview_supports_mobile_authentication(
     assert response.json()["summary"]["flights"] == 3
 
 
-def test_statistics_timeline_uses_first_recorded_exploration(
+def test_statistics_timeline_uses_first_recorded_visits(
     statistics_client: TestClient,
 ) -> None:
     login_web(statistics_client)
@@ -602,20 +602,16 @@ def test_statistics_timeline_uses_first_recorded_exploration(
     assert response.json() == {
         "years": [
             {
-                "year": 2020,
+                "year": 2024,
                 "new_countries": 1,
-                "flights": 0,
-                "trips": 0,
-            },
-            {
-                "year": 2022,
-                "new_countries": 1,
+                "new_cities": 0,
                 "flights": 0,
                 "trips": 0,
             },
             {
                 "year": 2025,
                 "new_countries": 1,
+                "new_cities": 0,
                 "flights": 0,
                 "trips": 0,
             },
@@ -640,6 +636,7 @@ def test_statistics_timeline_isolated_between_users(
             {
                 "year": 2025,
                 "new_countries": 1,
+                "new_cities": 0,
                 "flights": 0,
                 "trips": 0,
             }
@@ -670,8 +667,7 @@ def test_statistics_timeline_supports_mobile_authentication(
     years = response.json()["years"]
 
     assert [item["year"] for item in years] == [
-        2020,
-        2022,
+        2024,
         2025,
     ]
 
@@ -737,7 +733,8 @@ def test_statistics_timeline_counts_flights_and_dated_trips(
 
     assert years[2024] == {
         "year": 2024,
-        "new_countries": 0,
+        "new_countries": 1,
+        "new_cities": 0,
         "flights": 0,
         "trips": 1,
     }
@@ -745,6 +742,7 @@ def test_statistics_timeline_counts_flights_and_dated_trips(
     assert years[2025] == {
         "year": 2025,
         "new_countries": 1,
+        "new_cities": 1,
         "flights": 3,
         "trips": 0,
     }
@@ -752,6 +750,7 @@ def test_statistics_timeline_counts_flights_and_dated_trips(
     assert years[2026] == {
         "year": 2026,
         "new_countries": 0,
+        "new_cities": 0,
         "flights": 1,
         "trips": 1,
     }
@@ -759,3 +758,31 @@ def test_statistics_timeline_counts_flights_and_dated_trips(
     # The planned flight from the Overview fixture is dated 2027.
     # Planned flights must not contribute to the timeline.
     assert 2027 not in years
+
+
+def test_statistics_timeline_counts_first_city_visits_only(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/timeline")
+
+    assert response.status_code == 200
+
+    years = {item["year"]: item for item in response.json()["years"]}
+
+    # Lisbon has two explicit visits in 2025.
+    # It must count as one newly visited city.
+    assert years[2025]["new_cities"] == 1
+
+    # Lisbon has an earlier residence in 2020.
+    # Porto has a residence starting in 2022.
+    # Neither residence contributes to the timeline.
+    assert 2020 not in years
+    assert 2022 not in years
+
+    # Paris belongs to another user.
+    # It cannot increase this user's New Cities count.
+    assert years[2025]["new_cities"] == 1

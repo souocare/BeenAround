@@ -287,8 +287,11 @@ def get_statistics_timeline(
 ) -> StatisticsTimelineResponse:
     """Calculate annual travel activity for one user.
 
-    New countries represent the first recorded exploration year,
-    considering both country visits and residences.
+    New countries and cities represent their first recorded visit
+    year, using explicit country and city visits only.
+
+    Residences and wishlist destinations do not contribute to
+    the annual travel activity metrics.
 
     Completed flights are assigned to their departure year.
 
@@ -299,32 +302,22 @@ def get_statistics_timeline(
     """
 
     # ---------------------------------------------------------
-    # 1. First recorded exploration year per country
+    # 1. First recorded visit year per country
     # ---------------------------------------------------------
 
-    exploration_rows = session.execute(
-        union(
-            select(
-                CountryVisit.country_code.label("country_code"),
-                CountryVisit.started_on.label("started_on"),
-            ).where(
-                CountryVisit.user_id == user_id,
-            ),
-            select(
-                Residence.country_code.label("country_code"),
-                Residence.started_on.label("started_on"),
-            ).where(
-                Residence.user_id == user_id,
-            ),
+    country_visit_rows = session.execute(
+        select(
+            CountryVisit.country_code,
+            CountryVisit.started_on,
+        ).where(
+            CountryVisit.user_id == user_id,
+            CountryVisit.started_on.is_not(None),
         )
     ).all()
 
     first_year_by_country: dict[str, int] = {}
 
-    for country_code, started_on in exploration_rows:
-        if started_on is None:
-            continue
-
+    for country_code, started_on in country_visit_rows:
         year = started_on.year
 
         previous_year = first_year_by_country.get(country_code)
@@ -340,6 +333,47 @@ def get_statistics_timeline(
 
     for year in first_year_by_country.values():
         new_countries_by_year[year] = new_countries_by_year.get(year, 0) + 1
+
+    # ---------------------------------------------------------
+    # 3. First recorded visit year per city
+    # ---------------------------------------------------------
+
+    city_visit_rows = session.execute(
+        select(
+            CityVisit.city_id,
+            CityVisit.started_on,
+        ).where(
+            CityVisit.user_id == user_id,
+        )
+    ).all()
+
+    first_year_by_city: dict[int, int] = {}
+
+    for city_id, started_on in city_visit_rows:
+        year = started_on.year
+
+        previous_year = first_year_by_city.get(city_id)
+
+        if previous_year is None or year < previous_year:
+            first_year_by_city[city_id] = year
+
+    # ---------------------------------------------------------
+    # 4. Annual new cities
+    # ---------------------------------------------------------
+
+    new_cities_by_year: dict[int, int] = {}
+
+    for year in first_year_by_city.values():
+        new_cities_by_year[year] = new_cities_by_year.get(year, 0) + 1
+
+    # ---------------------------------------------------------
+    # 4. Annual new cities
+    # ---------------------------------------------------------
+
+    new_cities_by_year: dict[int, int] = {}
+
+    for year in first_year_by_city.values():
+        new_cities_by_year[year] = new_cities_by_year.get(year, 0) + 1
 
     # ---------------------------------------------------------
     # 3. Completed flights by departure year
@@ -381,13 +415,19 @@ def get_statistics_timeline(
     # 5. Combine available years
     # ---------------------------------------------------------
 
-    years = sorted(set(new_countries_by_year) | set(flights_by_year) | set(trips_by_year))
+    years = sorted(
+        set(new_countries_by_year)
+        | set(new_cities_by_year)
+        | set(flights_by_year)
+        | set(trips_by_year)
+    )
 
     return StatisticsTimelineResponse(
         years=[
             StatisticsTimelineYear(
                 year=year,
                 new_countries=new_countries_by_year.get(year, 0),
+                new_cities=new_cities_by_year.get(year, 0),
                 flights=flights_by_year.get(year, 0),
                 trips=trips_by_year.get(year, 0),
             )

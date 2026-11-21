@@ -26,7 +26,13 @@ class ControlledTimelineRepository implements StatisticsRepository {
 
 const testTimeline = StatisticsTimeline(
   years: [
-    StatisticsTimelineYear(year: 2025, newCountries: 2, flights: 5, trips: 1),
+    StatisticsTimelineYear(
+      year: 2025,
+      newCountries: 2,
+      newCities: 4,
+      flights: 5,
+      trips: 1,
+    ),
   ],
 );
 
