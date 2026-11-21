@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -130,7 +131,26 @@ class _OverviewContent extends StatelessWidget {
           return const AppLoadingState();
         }
 
-        return WorldExplorationCard(exploration: overview.exploration);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WorldExplorationCard(exploration: overview.exploration),
+
+            const SizedBox(height: 32),
+
+            Text(
+              'YOUR TRAVEL IN NUMBERS',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            StatisticsSummaryGrid(summary: overview.summary),
+          ],
+        );
       },
     );
   }
