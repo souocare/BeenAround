@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beenaround/features/statistics/application/statistics_highlights_cubit.dart';
@@ -30,6 +31,13 @@ class ControlledHighlightsRepository implements StatisticsRepository {
     requests.add(completer);
 
     return completer.future;
+  }
+
+  @override
+  Future<GeographyRankings> getGeographyRankings() {
+    throw UnimplementedError(
+      'Geography Rankings are not used by Highlights Cubit tests.',
+    );
   }
 }
 

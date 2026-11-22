@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/presentation/widgets/geography_rankings_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_tab_selector.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
@@ -239,7 +240,16 @@ class _GeographyContent extends StatelessWidget {
           return const AppLoadingState();
         }
 
-        return GeographyStatisticsSection(overview: overview);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            GeographyStatisticsSection(overview: overview),
+
+            const SizedBox(height: 36),
+
+            const GeographyRankingsSection(),
+          ],
+        );
       },
     );
   }

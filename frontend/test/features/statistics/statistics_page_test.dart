@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
@@ -12,6 +13,7 @@ class FakeStatisticsPageRepository implements StatisticsRepository {
   int overviewRequestCount = 0;
   int timelineRequestCount = 0;
   int highlightsRequestCount = 0;
+  int geographyRankingsRequestCount = 0;
 
   @override
   Future<StatisticsOverview> getOverview() async {
@@ -76,6 +78,13 @@ class FakeStatisticsPageRepository implements StatisticsRepository {
       ),
     );
   }
+
+  @override
+  Future<GeographyRankings> getGeographyRankings() async {
+    geographyRankingsRequestCount++;
+
+    return const GeographyRankings(countries: [], cities: []);
+  }
 }
 
 void main() {
@@ -102,6 +111,10 @@ void main() {
     // not in the Travel Highlights selector.
     await tester.tap(find.text('Geography').first);
     await tester.pumpAndSettle();
+
+    expect(repository.overviewRequestCount, 1);
+
+    expect(repository.geographyRankingsRequestCount, 1);
 
     expect(find.text('GEOGRAPHIC EXPLORATION'), findsOneWidget);
 

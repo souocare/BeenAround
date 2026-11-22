@@ -47,6 +47,7 @@ import 'package:beenaround/features/trips/domain/trip_repository.dart';
 import '../../features/trips/application/trip_associations_cubit_test.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
+import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 
 class FakeCountriesRepository implements CountriesRepository {
   @override
@@ -300,6 +301,11 @@ class FakeStatisticsRepository implements StatisticsRepository {
         longestTrip: null,
       ),
     );
+  }
+
+  @override
+  Future<GeographyRankings> getGeographyRankings() async {
+    return const GeographyRankings(countries: [], cities: []);
   }
 }
 

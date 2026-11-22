@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +28,13 @@ class ControlledTimelineRepository implements StatisticsRepository {
   @override
   Future<StatisticsHighlights> getHighlights() {
     throw UnimplementedError('Highlights are not used by timeline tests.');
+  }
+
+  @override
+  Future<GeographyRankings> getGeographyRankings() {
+    throw UnimplementedError(
+      'Geography Rankings are not used by Timeline Cubit tests.',
+    );
   }
 }
 

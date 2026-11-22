@@ -7,6 +7,7 @@ import '../domain/statistics_overview.dart';
 import '../domain/statistics_repository.dart';
 import '../domain/statistics_timeline.dart';
 import '../domain/statistics_highlights.dart';
+import '../domain/geography_rankings.dart';
 
 /// Authenticated REST implementation of StatisticsRepository.
 class ApiStatisticsRepository implements StatisticsRepository {
@@ -66,6 +67,25 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return StatisticsHighlights.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<GeographyRankings> getGeographyRankings() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/geography/rankings',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing Geography Rankings response.');
+      }
+
+      return GeographyRankings.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }
