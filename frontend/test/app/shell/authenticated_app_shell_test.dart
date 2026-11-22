@@ -1,6 +1,7 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 import 'package:beenaround/features/trips/domain/trip_association_repository.dart';
 import 'package:beenaround/features/trips/domain/trip_input.dart';
@@ -278,6 +279,27 @@ class FakeStatisticsRepository implements StatisticsRepository {
   @override
   Future<StatisticsTimeline> getTimeline() async {
     return const StatisticsTimeline(years: []);
+  }
+
+  @override
+  Future<StatisticsHighlights> getHighlights() async {
+    return const StatisticsHighlights(
+      geography: GeographyHighlights(
+        mostVisitedCountry: null,
+        mostVisitedCity: null,
+        countriesLivedIn: 0,
+      ),
+      aviation: AviationHighlights(
+        mostUsedAirport: null,
+        mostFlownAirline: null,
+        longestFlight: null,
+      ),
+      trips: TripsHighlights(
+        mostDestinationsTrip: null,
+        mostFlightsTrip: null,
+        longestTrip: null,
+      ),
+    );
   }
 }
 

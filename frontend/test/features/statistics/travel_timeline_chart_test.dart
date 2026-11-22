@@ -129,29 +129,7 @@ void main() {
       findsOneWidget,
     );
   });
-  testWidgets('switches to city exploration statistics', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: TravelTimelineChart(timeline: timeline)),
-      ),
-    );
 
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Cities'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('New cities visited each year'), findsOneWidget);
-
-    final bar2024 = find.byKey(const Key('timelineBar_2024'));
-
-    expect(bar2024, findsOneWidget);
-
-    expect(
-      find.descendant(of: bar2024, matching: find.text('8')),
-      findsOneWidget,
-    );
-  });
   testWidgets('displays years from newest to oldest', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

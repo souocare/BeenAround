@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:beenaround/features/statistics/application/statistics_timeline_cubit.dart';
@@ -21,6 +22,11 @@ class ControlledTimelineRepository implements StatisticsRepository {
     final completer = Completer<StatisticsTimeline>();
     requests.add(completer);
     return completer.future;
+  }
+
+  @override
+  Future<StatisticsHighlights> getHighlights() {
+    throw UnimplementedError('Highlights are not used by timeline tests.');
   }
 }
 

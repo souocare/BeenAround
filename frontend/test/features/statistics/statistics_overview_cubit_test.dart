@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:beenaround/features/statistics/application/statistics_overview_cubit.dart';
 import 'package:beenaround/features/statistics/application/statistics_overview_state.dart';
+import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
@@ -23,6 +24,13 @@ class ControlledStatisticsRepository implements StatisticsRepository {
   Future<StatisticsTimeline> getTimeline() {
     throw UnimplementedError(
       'Timeline is not exercised by Overview Cubit tests.',
+    );
+  }
+
+  @override
+  Future<StatisticsHighlights> getHighlights() {
+    throw UnimplementedError(
+      'Highlights are not used by overview cubit tests.',
     );
   }
 }

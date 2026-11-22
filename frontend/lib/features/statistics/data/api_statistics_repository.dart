@@ -6,6 +6,7 @@ import '../../../core/network/api_error_mapper.dart';
 import '../domain/statistics_overview.dart';
 import '../domain/statistics_repository.dart';
 import '../domain/statistics_timeline.dart';
+import '../domain/statistics_highlights.dart';
 
 /// Authenticated REST implementation of StatisticsRepository.
 class ApiStatisticsRepository implements StatisticsRepository {
@@ -46,6 +47,25 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return StatisticsTimeline.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<StatisticsHighlights> getHighlights() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/highlights',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing Statistics Highlights response.');
+      }
+
+      return StatisticsHighlights.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }
