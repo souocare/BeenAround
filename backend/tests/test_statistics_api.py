@@ -1462,3 +1462,157 @@ def test_statistics_geography_rankings_supports_mobile_authentication(
     assert response.status_code == 200
 
     assert len(response.json()["countries"]) == 2
+
+
+def test_statistics_geography_rankings_country_limit_and_ties(
+    statistics_client: TestClient,
+) -> None:
+    """Rank countries by visits, then ISO code, limited to five."""
+
+    db_generator = statistics_client.app.dependency_overrides[get_db]()
+    session = next(db_generator)
+
+    try:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+
+        additional_countries = [
+            ("AT", "Austria", "AUT"),
+            ("BE", "Belgium", "BEL"),
+            ("CH", "Switzerland", "CHE"),
+            ("DE", "Germany", "DEU"),
+            ("IT", "Italy", "ITA"),
+            ("NL", "Netherlands", "NLD"),
+        ]
+
+        for index, (code, name, alpha3) in enumerate(additional_countries):
+            session.add(
+                Country(
+                    code=code,
+                    name=name,
+                    alpha3_code=alpha3,
+                    continent="Europe",
+                )
+            )
+
+            visit_date = date(2023, 1, index + 1)
+
+            session.add(
+                CountryVisit(
+                    user_id=user.id,
+                    country_code=code,
+                    started_on=visit_date,
+                    ended_on=visit_date,
+                    started_on_precision="day",
+                    ended_on_precision="day",
+                )
+            )
+
+        session.commit()
+
+    finally:
+        db_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/rankings")
+
+    assert response.status_code == 200
+
+    countries = response.json()["countries"]
+
+    assert len(countries) == 5
+
+    assert [(country["country_code"], country["visit_count"]) for country in countries] == [
+        ("PT", 2),
+        ("AT", 1),
+        ("BE", 1),
+        ("CH", 1),
+        ("DE", 1),
+    ]
+
+def test_statistics_geography_rankings_city_limit_and_ties(
+    statistics_client: TestClient,
+) -> None:
+    """Rank cities by visits, then city ID, limited to five."""
+
+    seed_overview_records(statistics_client)
+
+    session_generator = statistics_client.app.dependency_overrides[get_db]()
+
+    try:
+        session = next(session_generator)
+
+        user = session.scalar(
+            select(User).where(User.username == "goncalo")
+        )
+
+        assert user is not None
+
+        additional_cities = [
+            (1000001, "Test City A"),
+            (1000002, "Test City B"),
+            (1000003, "Test City C"),
+            (1000004, "Test City D"),
+            (1000005, "Test City E"),
+            (1000006, "Test City F"),
+        ]
+
+        for index, (city_id, name) in enumerate(additional_cities):
+            session.add(
+                City(
+                    id=city_id,
+                    country_code="PT",
+                    name=name,
+                    ascii_name=name,
+                    latitude=38.7,
+                    longitude=-9.1,
+                    population=1000,
+                    feature_code="PPL",
+                )
+            )
+
+            visit_date = date(2023, 1, index + 1)
+
+            session.add(
+                CityVisit(
+                    user_id=user.id,
+                    city_id=city_id,
+                    started_on=visit_date,
+                    ended_on=visit_date,
+                    started_on_precision="day",
+                    ended_on_precision="day",
+                )
+            )
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/geography/rankings"
+    )
+
+    assert response.status_code == 200
+
+    cities = response.json()["cities"]
+
+    assert len(cities) == 5
+
+    assert [
+        (city["city_id"], city["visit_count"])
+        for city in cities
+    ] == [
+        (2267057, 2),
+        (1000001, 1),
+        (1000002, 1),
+        (1000003, 1),
+        (1000004, 1),
+    ]
+
+    # Porto only has a residence, not an explicit CityVisit.
+    assert all(city["city_id"] != 2735943 for city in cities)
