@@ -2,6 +2,7 @@ import 'package:beenaround/features/statistics/presentation/widgets/statistics_s
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_tab_selector.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_highlights_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/geography_statistics_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -93,10 +94,12 @@ class _StatisticsViewState extends State<_StatisticsView> {
 
         const SizedBox(height: 28),
 
-        if (_selectedSection == _StatisticsSection.overview)
-          const _OverviewContent()
-        else
-          const _StatisticsSectionPlaceholder(),
+        switch (_selectedSection) {
+          _StatisticsSection.overview => const _OverviewContent(),
+          _StatisticsSection.geography => const _GeographyContent(),
+          _StatisticsSection.aviation ||
+          _StatisticsSection.trips => const _StatisticsSectionPlaceholder(),
+        },
       ],
     );
   }
@@ -205,6 +208,39 @@ class _StatisticsSectionPlaceholder extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _GeographyContent extends StatelessWidget {
+  const _GeographyContent();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<StatisticsOverviewCubit, StatisticsOverviewState>(
+      builder: (context, state) {
+        if (state.isLoading && state.overview == null) {
+          return const AppLoadingState(
+            message: 'Loading geographic statistics...',
+          );
+        }
+
+        if (state.hasError) {
+          return AppErrorState(
+            message:
+                state.errorMessage ?? 'Unable to load geographic statistics.',
+            onRetry: context.read<StatisticsOverviewCubit>().refresh,
+          );
+        }
+
+        final overview = state.overview;
+
+        if (overview == null) {
+          return const AppLoadingState();
+        }
+
+        return GeographyStatisticsSection(overview: overview);
+      },
     );
   }
 }
