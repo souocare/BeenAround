@@ -1369,3 +1369,96 @@ def test_statistics_trips_highlights_counts_associated_flights(
         "trip_name": "Flight Collection",
         "flight_count": 3,
     }
+
+
+def test_statistics_geography_rankings(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/rankings")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "countries": [
+            {
+                "country_code": "PT",
+                "country_name": "Portugal",
+                "visit_count": 2,
+            },
+            {
+                "country_code": "ES",
+                "country_name": "Spain",
+                "visit_count": 1,
+            },
+        ],
+        "cities": [
+            {
+                "city_id": 2267057,
+                "city_name": "Lisbon",
+                "country_code": "PT",
+                "country_name": "Portugal",
+                "visit_count": 2,
+            },
+        ],
+    }
+
+
+def test_statistics_geography_rankings_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/geography/rankings")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "countries": [
+            {
+                "country_code": "BR",
+                "country_name": "Brazil",
+                "visit_count": 1,
+            },
+        ],
+        "cities": [
+            {
+                "city_id": 2988507,
+                "city_name": "Paris",
+                "country_code": "FR",
+                "country_name": "France",
+                "visit_count": 1,
+            },
+        ],
+    }
+
+
+def test_statistics_geography_rankings_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/geography/rankings")
+
+    assert response.status_code == 401
+
+
+def test_statistics_geography_rankings_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/geography/rankings",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    assert len(response.json()["countries"]) == 2
