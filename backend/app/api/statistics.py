@@ -45,6 +45,12 @@ from app.schemas.statistics_aviation_rankings import (
 from app.services.statistics_aviation_rankings import (
     get_aviation_rankings,
 )
+from app.schemas.statistics_aviation_records import (
+    AviationFlightRecordsResponse,
+)
+from app.services.statistics_aviation_flight_records import (
+    get_aviation_flight_records,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -191,6 +197,22 @@ def get_my_aviation_rankings(
     """Return airport, airline and route rankings for the user."""
 
     return get_aviation_rankings(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/aviation/records",
+    response_model=AviationFlightRecordsResponse,
+)
+def get_my_aviation_flight_records(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> AviationFlightRecordsResponse:
+    """Return distance and duration records for completed flights."""
+
+    return get_aviation_flight_records(
         session=session,
         user_id=user.id,
     )

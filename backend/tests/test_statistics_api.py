@@ -35,6 +35,9 @@ from app.services.statistics_aviation_overview import (
     count_airports_used,
     count_routes_flown,
 )
+from app.services.statistics_aviation_flight_records import (
+    get_distance_flight_records,
+)
 
 from app.domain.geographic_distance import (
     great_circle_distance_km,
@@ -3196,3 +3199,599 @@ def test_aviation_rankings_excludes_unknown_airlines_without_excluding_flights(
     # Airports and routes still count those flights.
     assert len(rankings["airports"]) == 3
     assert len(rankings["routes"]) == 2
+
+
+def test_distance_flight_records_select_earliest_date_on_ties(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        records = get_distance_flight_records(
+            session=session,
+            user_id=user_id,
+        )
+
+    assert records.longest is not None
+    assert records.shortest is not None
+
+    assert records.longest.departure_on == date(2025, 8, 1)
+    assert records.shortest.departure_on == date(2025, 8, 1)
+
+    assert records.longest.flight_id == records.shortest.flight_id
+
+    assert records.longest.departure_airport_code == "LIS"
+    assert records.longest.arrival_airport_code == "OPO"
+
+    assert records.longest.distance_km == pytest.approx(
+        277.8,
+        abs=0.1,
+    )
+
+
+def test_distance_flight_records_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        records = get_distance_flight_records(
+            session=session,
+            user_id=user_id,
+        )
+
+    assert records.longest is None
+    assert records.shortest is None
+
+
+def test_distance_flight_records_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        first_records = get_distance_flight_records(
+            session=session,
+            user_id=first_user_id,
+        )
+
+        second_records = get_distance_flight_records(
+            session=session,
+            user_id=second_user_id,
+        )
+
+    assert first_records.longest is not None
+    assert second_records.longest is not None
+
+    # Different users have independent flight records.
+    assert first_records.longest.flight_id != second_records.longest.flight_id
+
+
+def test_highlights_longest_flight_matches_shared_distance_records(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        records = get_distance_flight_records(
+            session=session,
+            user_id=user_id,
+        )
+
+    assert records.longest is not None
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    highlight = response.json()["aviation"]["longest_flight"]
+
+    assert highlight is not None
+
+    assert highlight["flight_id"] == str(records.longest.flight_id)
+
+    assert highlight["distance_km"] == round(
+        records.longest.distance_km,
+        1,
+    )
+
+
+def test_aviation_flight_records_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 401
+
+
+def test_aviation_flight_records_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "longest_flight": None,
+        "shortest_flight": None,
+        "longest_flight_time": None,
+        "shortest_flight_time": None,
+    }
+
+
+def test_aviation_flight_records_support_distance_without_duration(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    longest = payload["longest_flight"]
+    shortest = payload["shortest_flight"]
+
+    assert longest is not None
+    assert shortest is not None
+
+    # LIS <-> OPO has the same geographic distance in both directions.
+    # The earlier departure wins the tie.
+    assert longest["departure_on"] == "2025-08-01"
+    assert shortest["departure_on"] == "2025-08-01"
+
+    assert longest["flight_id"] == shortest["flight_id"]
+
+    assert longest["departure_airport"] == {
+        "airport_id": 1,
+        "airport_name": "Lisbon Airport",
+        "airport_code": "LIS",
+        "country_code": "PT",
+    }
+
+    assert longest["arrival_airport"] == {
+        "airport_id": 2,
+        "airport_name": "Porto Airport",
+        "airport_code": "OPO",
+        "country_code": "PT",
+    }
+
+    assert longest["distance_km"] == 277.8
+
+    assert payload["longest_flight_time"] is None
+    assert payload["shortest_flight_time"] is None
+
+
+def test_aviation_flight_records_select_duration_extremes(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flights) == 3
+
+        # LIS -> OPO: 90 minutes.
+        flights[0].departure_time = time(10, 0)
+        flights[0].arrival_on = flights[0].departure_on
+        flights[0].arrival_time = time(11, 30)
+
+        # OPO -> LIS: 60 minutes.
+        flights[1].departure_time = time(12, 0)
+        flights[1].arrival_on = flights[1].departure_on
+        flights[1].arrival_time = time(13, 0)
+
+        # Missing destination timezone: duration unavailable.
+        flights[2].departure_time = time(14, 0)
+        flights[2].arrival_on = flights[2].departure_on
+        flights[2].arrival_time = time(16, 0)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    longest_time = payload["longest_flight_time"]
+    shortest_time = payload["shortest_flight_time"]
+
+    assert longest_time is not None
+    assert shortest_time is not None
+
+    assert longest_time["duration_minutes"] == 90
+    assert shortest_time["duration_minutes"] == 60
+
+    assert longest_time["departure_on"] == "2025-08-01"
+    assert shortest_time["departure_on"] == "2025-08-05"
+
+    assert longest_time["departure_airport"]["airport_code"] == "LIS"
+    assert longest_time["arrival_airport"]["airport_code"] == "OPO"
+
+    assert shortest_time["departure_airport"]["airport_code"] == "OPO"
+    assert shortest_time["arrival_airport"]["airport_code"] == "LIS"
+
+    # Distance records remain available independently.
+    assert payload["longest_flight"] is not None
+    assert payload["shortest_flight"] is not None
+
+
+def test_aviation_flight_records_respect_airport_timezones(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        destination = session.get(Airport, 3)
+
+        assert lisbon is not None
+        assert destination is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        destination.timezone_id = "Europe/Paris"
+
+        flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.departure_airport_id == 1,
+                Flight.arrival_airport_id == 3,
+            )
+        )
+
+        assert flight is not None
+
+        flight.departure_time = time(10, 0)
+        flight.arrival_on = flight.departure_on
+        flight.arrival_time = time(13, 0)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    longest_time = payload["longest_flight_time"]
+    shortest_time = payload["shortest_flight_time"]
+
+    # This is the only flight with calculable duration.
+    assert longest_time is not None
+    assert shortest_time is not None
+
+    assert longest_time["duration_minutes"] == 120
+    assert shortest_time["duration_minutes"] == 120
+
+    assert longest_time["flight_id"] == shortest_time["flight_id"]
+
+
+def test_aviation_flight_records_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["longest_flight"] is not None
+    assert payload["shortest_flight"] is not None
+
+    # The second user's fixture flight has no complete schedule.
+    assert payload["longest_flight_time"] is None
+    assert payload["shortest_flight_time"] is None
+
+
+def test_aviation_flight_records_match_longest_flight_highlight(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    records_response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    highlights_response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert records_response.status_code == 200
+    assert highlights_response.status_code == 200
+
+    record = records_response.json()["longest_flight"]
+
+    highlight = highlights_response.json()["aviation"]["longest_flight"]
+
+    assert record is not None
+    assert highlight is not None
+
+    assert record["flight_id"] == highlight["flight_id"]
+
+    assert record["distance_km"] == highlight["distance_km"]
+
+    assert record["departure_airport"]["airport_code"] == highlight["departure_airport_code"]
+
+    assert record["arrival_airport"]["airport_code"] == highlight["arrival_airport_code"]
+
+
+def test_aviation_flight_records_exclude_planned_flights_with_times(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        planned = session.scalar(
+            select(Flight).where(
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned is not None
+
+        planned.departure_time = time(8, 0)
+        planned.arrival_on = planned.departure_on
+        planned.arrival_time = time(18, 0)
+
+        # Capture the value before committing and closing the session.
+        planned_departure_on = planned.departure_on.isoformat()
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["longest_flight"] is not None
+    assert payload["shortest_flight"] is not None
+
+    # Completed flights in the fixture have no recorded times.
+    assert payload["longest_flight_time"] is None
+    assert payload["shortest_flight_time"] is None
+
+    assert payload["longest_flight"]["departure_on"] != planned_departure_on
+
+
+def test_aviation_flight_records_duration_ties_use_earliest_date(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        for airport_id in (1, 2):
+            airport = session.get(Airport, airport_id)
+
+            assert airport is not None
+            airport.timezone_id = "Europe/Lisbon"
+
+        flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.arrival_airport_id.in_([1, 2]),
+            )
+            .order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flights) == 2
+
+        for flight in flights:
+            flight.departure_time = time(10, 0)
+            flight.arrival_on = flight.departure_on
+            flight.arrival_time = time(11, 30)
+
+        earliest_id = str(flights[0].id)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    longest = payload["longest_flight_time"]
+    shortest = payload["shortest_flight_time"]
+
+    assert longest is not None
+    assert shortest is not None
+
+    assert longest["duration_minutes"] == 90
+    assert shortest["duration_minutes"] == 90
+
+    assert longest["flight_id"] == earliest_id
+    assert shortest["flight_id"] == earliest_id
+
+
+@pytest.mark.parametrize(
+    ("departure_on", "departure_time", "arrival_time"),
+    [
+        (
+            date(2025, 10, 26),
+            time(1, 30),
+            time(3, 30),
+        ),
+        (
+            date(2025, 3, 30),
+            time(1, 30),
+            time(4, 0),
+        ),
+    ],
+    ids=[
+        "ambiguous_dst",
+        "nonexistent_dst",
+    ],
+)
+def test_aviation_flight_records_exclude_invalid_dst_times(
+    statistics_client: TestClient,
+    departure_on: date,
+    departure_time: time,
+    arrival_time: time,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.departure_airport_id == 1,
+                Flight.arrival_airport_id == 2,
+            )
+        )
+
+        assert flight is not None
+
+        flight.departure_on = departure_on
+        flight.departure_time = departure_time
+
+        flight.arrival_on = departure_on
+        flight.arrival_time = arrival_time
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["longest_flight_time"] is None
+    assert payload["shortest_flight_time"] is None
+
+    # An invalid schedule must not invalidate geographic records.
+    assert payload["longest_flight"] is not None
+    assert payload["shortest_flight"] is not None

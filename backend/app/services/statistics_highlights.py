@@ -18,9 +18,7 @@ from app.schemas.statistics_highlights import (
     StatisticsHighlightsResponse,
 )
 from sqlalchemy import union_all
-from sqlalchemy.orm import aliased
 
-from app.domain.geographic_distance import great_circle_distance_km
 from app.models.airline import Airline
 from app.models.airport import Airport
 from app.models.flight import Flight
@@ -47,6 +45,9 @@ from app.schemas.statistics_highlights import (
 from app.services.statistics_aviation_queries import (
     airline_display_name,
     normalized_airline_name,
+)
+from app.services.statistics_aviation_flight_records import (
+    get_distance_flight_records,
 )
 
 
@@ -304,79 +305,24 @@ def _get_longest_flight(
     session: Session,
     user_id: UUID,
 ) -> LongestFlight | None:
-    """Find the longest completed flight by great-circle distance."""
+    """Build the longest-flight highlight from shared aviation records."""
 
-    departure_airport = aliased(Airport)
-    arrival_airport = aliased(Airport)
-
-    statement = (
-        select(
-            Flight.id.label("flight_id"),
-            departure_airport.iata_code.label("departure_iata"),
-            departure_airport.icao_code.label("departure_icao"),
-            departure_airport.ident.label("departure_ident"),
-            departure_airport.latitude.label("departure_latitude"),
-            departure_airport.longitude.label("departure_longitude"),
-            arrival_airport.iata_code.label("arrival_iata"),
-            arrival_airport.icao_code.label("arrival_icao"),
-            arrival_airport.ident.label("arrival_ident"),
-            arrival_airport.latitude.label("arrival_latitude"),
-            arrival_airport.longitude.label("arrival_longitude"),
-        )
-        .select_from(Flight)
-        .join(
-            departure_airport,
-            Flight.departure_airport_id == departure_airport.id,
-        )
-        .join(
-            arrival_airport,
-            Flight.arrival_airport_id == arrival_airport.id,
-        )
-        .where(
-            Flight.user_id == user_id,
-            Flight.status == "flown",
-            departure_airport.latitude.is_not(None),
-            departure_airport.longitude.is_not(None),
-            arrival_airport.latitude.is_not(None),
-            arrival_airport.longitude.is_not(None),
-        )
+    records = get_distance_flight_records(
+        session=session,
+        user_id=user_id,
     )
 
-    rows = session.execute(statement).all()
+    longest = records.longest
 
-    longest: LongestFlight | None = None
-    longest_distance = -1.0
+    if longest is None:
+        return None
 
-    for row in rows:
-        distance = great_circle_distance_km(
-            start_latitude=row.departure_latitude,
-            start_longitude=row.departure_longitude,
-            end_latitude=row.arrival_latitude,
-            end_longitude=row.arrival_longitude,
-        )
-
-        # Deterministic tie-breaking by flight UUID.
-        if longest is not None:
-            if distance < longest_distance:
-                continue
-
-            if distance == longest_distance and str(row.flight_id) >= str(longest.flight_id):
-                continue
-
-        longest_distance = distance
-
-        departure_code = row.departure_iata or row.departure_icao or row.departure_ident
-
-        arrival_code = row.arrival_iata or row.arrival_icao or row.arrival_ident
-
-        longest = LongestFlight(
-            flight_id=row.flight_id,
-            departure_airport_code=departure_code,
-            arrival_airport_code=arrival_code,
-            distance_km=round(distance, 1),
-        )
-
-    return longest
+    return LongestFlight(
+        flight_id=longest.flight_id,
+        departure_airport_code=longest.departure_airport_code,
+        arrival_airport_code=longest.arrival_airport_code,
+        distance_km=round(longest.distance_km, 1),
+    )
 
 
 def get_aviation_highlights(
