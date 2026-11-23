@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:dio/dio.dart';
@@ -128,6 +129,25 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return GeographyPersonalDetails.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<AviationOverview> getAviationOverview() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/aviation/overview',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing Aviation Overview response.');
+      }
+
+      return AviationOverview.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }
