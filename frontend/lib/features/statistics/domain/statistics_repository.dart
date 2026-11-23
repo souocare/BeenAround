@@ -1,3 +1,5 @@
+import 'package:beenaround/features/statistics/domain/aviation_rankings.dart';
+
 import 'aviation_overview.dart';
 import 'statistics_highlights.dart';
 import 'statistics_overview.dart';
@@ -20,4 +22,6 @@ abstract interface class StatisticsRepository {
   Future<GeographyPersonalDetails> getGeographyPersonalDetails();
 
   Future<AviationOverview> getAviationOverview();
+
+  Future<AviationRankings> getAviationRankings();
 }

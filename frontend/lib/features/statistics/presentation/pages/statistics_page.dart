@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/presentation/widgets/aviation_overview_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/aviation_rankings_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_milestones_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_personal_details_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_rankings_section.dart';
@@ -318,7 +319,17 @@ class _AviationContent extends StatelessWidget {
           return const AppLoadingState();
         }
 
-        return AviationOverviewSection(summary: overview.summary);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+
+          children: [
+            AviationOverviewSection(summary: overview.summary),
+
+            const SizedBox(height: 36),
+
+            const AviationRankingsSection(),
+          ],
+        );
       },
     );
   }
