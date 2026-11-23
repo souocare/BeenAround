@@ -74,6 +74,7 @@ class MostUsedAirport {
   const MostUsedAirport({
     required this.airportId,
     required this.airportName,
+    required this.countryCode,
     required this.iataCode,
     required this.icaoCode,
     required this.movementCount,
@@ -83,6 +84,7 @@ class MostUsedAirport {
     return MostUsedAirport(
       airportId: (json['airport_id'] as num).toInt(),
       airportName: json['airport_name'] as String,
+      countryCode: json['country_code'] as String,
       iataCode: json['iata_code'] as String?,
       icaoCode: json['icao_code'] as String?,
       movementCount: (json['movement_count'] as num).toInt(),
@@ -94,6 +96,7 @@ class MostUsedAirport {
   final String? iataCode;
   final String? icaoCode;
   final int movementCount;
+  final String countryCode;
 
   String get displayCode => iataCode ?? icaoCode ?? airportName;
 }

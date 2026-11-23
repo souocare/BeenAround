@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
@@ -42,6 +43,13 @@ class FakeHighlightsRepository implements StatisticsRepository {
   Future<GeographyRankings> getGeographyRankings() {
     throw UnimplementedError(
       'Geography Rankings are not used by Highlights Section tests.',
+    );
+  }
+
+  @override
+  Future<GeographyMilestones> getGeographyMilestones() {
+    throw UnimplementedError(
+      'Geography Milestones are not used by Geography Rankings Section tests.',
     );
   }
 }

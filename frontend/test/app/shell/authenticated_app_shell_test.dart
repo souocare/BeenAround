@@ -1,6 +1,7 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 import 'package:beenaround/features/trips/domain/trip_association_repository.dart';
@@ -306,6 +307,16 @@ class FakeStatisticsRepository implements StatisticsRepository {
   @override
   Future<GeographyRankings> getGeographyRankings() async {
     return const GeographyRankings(countries: [], cities: []);
+  }
+
+  @override
+  Future<GeographyMilestones> getGeographyMilestones() async {
+    return GeographyMilestones.fromJson({
+      'first_country': {'status': 'unavailable'},
+      'latest_new_country': {'status': 'unavailable'},
+      'first_city': {'status': 'unavailable'},
+      'latest_new_city': {'status': 'unavailable'},
+    });
   }
 }
 

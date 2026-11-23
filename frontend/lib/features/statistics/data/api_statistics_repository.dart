@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -86,6 +87,25 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return GeographyRankings.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<GeographyMilestones> getGeographyMilestones() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/geography/milestones',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing Geography Milestones response.');
+      }
+
+      return GeographyMilestones.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }

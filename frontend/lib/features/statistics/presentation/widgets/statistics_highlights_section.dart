@@ -124,6 +124,7 @@ class _GeographyHighlightsContent extends StatelessWidget {
               ? 'Start recording your country visits'
               : _countLabel(country.visitCount, 'visit'),
           icon: Icons.public,
+          countryCode: country?.countryCode,
         ),
         StatisticsHighlightCard(
           title: 'Most Visited City',
@@ -133,12 +134,14 @@ class _GeographyHighlightsContent extends StatelessWidget {
               : '${city.countryCode} · '
                     '${_countLabel(city.visitCount, 'visit')}',
           icon: Icons.location_city,
+          countryCode: country?.countryCode,
         ),
         StatisticsHighlightCard(
           title: 'Countries Lived In',
           value: '${highlights.countriesLivedIn}',
           description: _countLabel(highlights.countriesLivedIn, 'country'),
           icon: Icons.home_outlined,
+          countryCode: country?.countryCode,
         ),
       ],
     );
@@ -161,6 +164,7 @@ class _AviationHighlightsContent extends StatelessWidget {
         StatisticsHighlightCard(
           title: 'Most Used Airport',
           value: airport?.displayCode ?? 'No flights yet',
+          countryCode: airport?.countryCode,
           description: airport == null
               ? 'Record a completed flight to get started'
               : '${airport.airportName} · '

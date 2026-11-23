@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:beenaround/app/widgets/country_flag.dart';
 
 class StatisticsHighlightCard extends StatelessWidget {
   const StatisticsHighlightCard({
@@ -6,6 +7,7 @@ class StatisticsHighlightCard extends StatelessWidget {
     required this.value,
     required this.description,
     required this.icon,
+    this.countryCode,
     super.key,
   });
 
@@ -13,6 +15,7 @@ class StatisticsHighlightCard extends StatelessWidget {
   final String value;
   final String description;
   final IconData icon;
+  final String? countryCode;
 
   @override
   Widget build(BuildContext context) {
@@ -58,11 +61,26 @@ class StatisticsHighlightCard extends StatelessWidget {
 
                 const SizedBox(height: 5),
 
-                Text(
-                  value,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                Row(
+                  children: [
+                    if (countryCode != null && countryCode!.isNotEmpty) ...[
+                      CountryFlag(
+                        countryCode: countryCode!,
+                        size: 32,
+                        showBackground: false,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+
+                    Expanded(
+                      child: Text(
+                        value,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: 5),

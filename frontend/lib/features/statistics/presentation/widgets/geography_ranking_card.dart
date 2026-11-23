@@ -1,3 +1,4 @@
+import 'package:beenaround/app/widgets/country_flag.dart';
 import 'package:flutter/material.dart';
 
 /// One row within a geographic visit ranking.
@@ -6,12 +7,14 @@ class GeographyRankingEntry {
     required this.id,
     required this.name,
     required this.visitCount,
+    this.countryCode,
     this.subtitle,
   });
 
   final String id;
   final String name;
   final int visitCount;
+  final String? countryCode;
   final String? subtitle;
 }
 
@@ -153,11 +156,27 @@ class _RankingRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    entry.name,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      if (entry.countryCode != null &&
+                          entry.countryCode!.isNotEmpty) ...[
+                        CountryFlag(
+                          countryCode: entry.countryCode!,
+                          size: 30,
+                          showBackground: false,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+
+                      Expanded(
+                        child: Text(
+                          entry.name,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
 
                   if (entry.subtitle != null) ...[

@@ -75,6 +75,7 @@ class _RankingsContent extends StatelessWidget {
           (country) => GeographyRankingEntry(
             id: 'country_${country.countryCode}',
             name: country.countryName,
+            countryCode: country.countryCode,
             visitCount: country.visitCount,
           ),
         )
@@ -85,6 +86,7 @@ class _RankingsContent extends StatelessWidget {
           (city) => GeographyRankingEntry(
             id: 'city_${city.cityId}',
             name: city.cityName,
+            countryCode: city.countryCode,
             subtitle: city.countryName,
             visitCount: city.visitCount,
           ),

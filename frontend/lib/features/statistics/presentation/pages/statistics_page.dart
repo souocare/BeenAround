@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/presentation/widgets/geography_milestones_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_rankings_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_tab_selector.dart';
@@ -248,6 +249,10 @@ class _GeographyContent extends StatelessWidget {
             const SizedBox(height: 36),
 
             const GeographyRankingsSection(),
+
+            const SizedBox(height: 36),
+
+            const GeographyMilestonesSection(),
           ],
         );
       },
