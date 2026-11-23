@@ -7,6 +7,7 @@ import 'statistics_timeline.dart';
 import 'geography_rankings.dart';
 import 'geography_milestones.dart';
 import 'geography_personal_details.dart';
+import 'aviation_flight_records.dart';
 
 abstract interface class StatisticsRepository {
   Future<StatisticsOverview> getOverview();
@@ -24,4 +25,6 @@ abstract interface class StatisticsRepository {
   Future<AviationOverview> getAviationOverview();
 
   Future<AviationRankings> getAviationRankings();
+
+  Future<AviationFlightRecords> getAviationFlightRecords();
 }
