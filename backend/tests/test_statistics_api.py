@@ -889,6 +889,7 @@ def test_statistics_aviation_highlights(
     assert aviation["most_used_airport"] == {
         "airport_id": 1,
         "airport_name": "Lisbon Airport",
+        "country_code": "PT",
         "iata_code": "LIS",
         "icao_code": "LPPT",
         "movement_count": 3,
@@ -928,6 +929,7 @@ def test_statistics_aviation_highlights_isolated_between_users(
     assert aviation["most_used_airport"] == {
         "airport_id": 1,
         "airport_name": "Lisbon Airport",
+        "country_code": "PT",
         "iata_code": "LIS",
         "icao_code": "LPPT",
         "movement_count": 1,

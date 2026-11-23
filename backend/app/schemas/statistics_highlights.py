@@ -36,6 +36,7 @@ class MostUsedAirport(BaseModel):
 
     airport_id: int
     airport_name: str
+    country_code: str
     iata_code: str | None = None
     icao_code: str | None = None
     movement_count: int = Field(ge=1)

@@ -204,6 +204,7 @@ def _get_most_used_airport(
         select(
             Airport.id,
             Airport.name,
+            Airport.country_code,
             Airport.iata_code,
             Airport.icao_code,
             movement_count,
@@ -215,6 +216,7 @@ def _get_most_used_airport(
         .group_by(
             Airport.id,
             Airport.name,
+            Airport.country_code,
             Airport.iata_code,
             Airport.icao_code,
         )
@@ -233,6 +235,7 @@ def _get_most_used_airport(
     return MostUsedAirport(
         airport_id=row.id,
         airport_name=row.name,
+        country_code=row.country_code,
         iata_code=row.iata_code,
         icao_code=row.icao_code,
         movement_count=row.movement_count,
