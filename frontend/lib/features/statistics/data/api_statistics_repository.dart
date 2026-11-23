@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
+import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -106,6 +107,27 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return GeographyMilestones.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<GeographyPersonalDetails> getGeographyPersonalDetails() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/geography/personal-details',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing Geography Personal Details response.',
+        );
+      }
+
+      return GeographyPersonalDetails.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }

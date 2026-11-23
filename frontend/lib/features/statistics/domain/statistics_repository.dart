@@ -3,6 +3,7 @@ import 'statistics_overview.dart';
 import 'statistics_timeline.dart';
 import 'geography_rankings.dart';
 import 'geography_milestones.dart';
+import 'geography_personal_details.dart';
 
 abstract interface class StatisticsRepository {
   Future<StatisticsOverview> getOverview();
@@ -14,4 +15,6 @@ abstract interface class StatisticsRepository {
   Future<GeographyRankings> getGeographyRankings();
 
   Future<GeographyMilestones> getGeographyMilestones();
+
+  Future<GeographyPersonalDetails> getGeographyPersonalDetails();
 }

@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/presentation/widgets/geography_milestones_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/geography_personal_details_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_rankings_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_summary_grid.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_tab_selector.dart';
@@ -48,60 +49,85 @@ class _StatisticsViewState extends State<_StatisticsView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 120),
-      children: [
-        Text(
-          'Statistics',
-          style: theme.textTheme.headlineLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.8,
+    return CustomScrollView(
+      slivers: [
+        // --------------------------------------------------
+        // Page header
+        // --------------------------------------------------
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Statistics',
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                  ),
+                ),
+
+                const SizedBox(height: 6),
+
+                Text(
+                  'Your world, by the numbers.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
 
-        const SizedBox(height: 6),
-
-        Text(
-          'Your world, by the numbers.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant,
+        // --------------------------------------------------
+        // Sticky navigation
+        // --------------------------------------------------
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _StatisticsStickyHeaderDelegate(
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            child: StatisticsTabSelector<_StatisticsSection>(
+              tabs: const [
+                StatisticsTab(
+                  value: _StatisticsSection.overview,
+                  label: 'Overview',
+                ),
+                StatisticsTab(
+                  value: _StatisticsSection.geography,
+                  label: 'Geography',
+                ),
+                StatisticsTab(
+                  value: _StatisticsSection.aviation,
+                  label: 'Aviation',
+                ),
+                StatisticsTab(value: _StatisticsSection.trips, label: 'Trips'),
+              ],
+              selected: _selectedSection,
+              onChanged: (section) {
+                setState(() {
+                  _selectedSection = section;
+                });
+              },
+            ),
           ),
         ),
 
-        const SizedBox(height: 28),
-
-        StatisticsTabSelector<_StatisticsSection>(
-          tabs: const [
-            StatisticsTab(
-              value: _StatisticsSection.overview,
-              label: 'Overview',
-            ),
-            StatisticsTab(
-              value: _StatisticsSection.geography,
-              label: 'Geography',
-            ),
-            StatisticsTab(
-              value: _StatisticsSection.aviation,
-              label: 'Aviation',
-            ),
-            StatisticsTab(value: _StatisticsSection.trips, label: 'Trips'),
-          ],
-          selected: _selectedSection,
-          onChanged: (section) {
-            setState(() {
-              _selectedSection = section;
-            });
-          },
+        // --------------------------------------------------
+        // Selected Statistics section
+        // --------------------------------------------------
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
+            child: switch (_selectedSection) {
+              _StatisticsSection.overview => const _OverviewContent(),
+              _StatisticsSection.geography => const _GeographyContent(),
+              _StatisticsSection.aviation ||
+              _StatisticsSection.trips => const _StatisticsSectionPlaceholder(),
+            },
+          ),
         ),
-
-        const SizedBox(height: 28),
-
-        switch (_selectedSection) {
-          _StatisticsSection.overview => const _OverviewContent(),
-          _StatisticsSection.geography => const _GeographyContent(),
-          _StatisticsSection.aviation ||
-          _StatisticsSection.trips => const _StatisticsSectionPlaceholder(),
-        },
       ],
     );
   }
@@ -253,9 +279,50 @@ class _GeographyContent extends StatelessWidget {
             const SizedBox(height: 36),
 
             const GeographyMilestonesSection(),
+
+            const SizedBox(height: 36),
+
+            const GeographyPersonalDetailsSection(),
           ],
         );
       },
     );
+  }
+}
+
+class _StatisticsStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _StatisticsStickyHeaderDelegate({
+    required this.child,
+    required this.backgroundColor,
+  });
+
+  final Widget child;
+  final Color backgroundColor;
+
+  @override
+  double get minExtent => 76;
+
+  @override
+  double get maxExtent => 76;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return ColoredBox(
+      color: backgroundColor,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StatisticsStickyHeaderDelegate oldDelegate) {
+    return oldDelegate.child != child ||
+        oldDelegate.backgroundColor != backgroundColor;
   }
 }

@@ -2,6 +2,7 @@ import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
+import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 import 'package:beenaround/features/trips/domain/trip_association_repository.dart';
@@ -316,6 +317,24 @@ class FakeStatisticsRepository implements StatisticsRepository {
       'latest_new_country': {'status': 'unavailable'},
       'first_city': {'status': 'unavailable'},
       'latest_new_city': {'status': 'unavailable'},
+    });
+  }
+
+  @override
+  Future<GeographyPersonalDetails> getGeographyPersonalDetails() async {
+    return GeographyPersonalDetails.fromJson({
+      'residences': {
+        'country_count': 0,
+        'city_count': 0,
+        'residence_count': 0,
+        'countries': [],
+      },
+      'wishlist': {
+        'country_count': 0,
+        'city_count': 0,
+        'countries': [],
+        'cities': [],
+      },
     });
   }
 }

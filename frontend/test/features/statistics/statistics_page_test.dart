@@ -1,4 +1,5 @@
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
+import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
@@ -16,6 +17,7 @@ class FakeStatisticsPageRepository implements StatisticsRepository {
   int highlightsRequestCount = 0;
   int geographyRankingsRequestCount = 0;
   int geographyMilestonesRequestCount = 0;
+  int geographyPersonalDetailsRequestCount = 0;
 
   @override
   Future<StatisticsOverview> getOverview() async {
@@ -97,6 +99,26 @@ class FakeStatisticsPageRepository implements StatisticsRepository {
       'latest_new_country': {'status': 'unavailable'},
       'first_city': {'status': 'unavailable'},
       'latest_new_city': {'status': 'unavailable'},
+    });
+  }
+
+  @override
+  Future<GeographyPersonalDetails> getGeographyPersonalDetails() async {
+    geographyPersonalDetailsRequestCount++;
+
+    return GeographyPersonalDetails.fromJson({
+      'residences': {
+        'country_count': 0,
+        'city_count': 0,
+        'residence_count': 0,
+        'countries': [],
+      },
+      'wishlist': {
+        'country_count': 0,
+        'city_count': 0,
+        'countries': [],
+        'cities': [],
+      },
     });
   }
 }

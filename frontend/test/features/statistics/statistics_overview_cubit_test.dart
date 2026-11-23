@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:beenaround/features/statistics/application/statistics_overview_cubit.dart';
 import 'package:beenaround/features/statistics/application/statistics_overview_state.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
+import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
@@ -47,6 +48,13 @@ class ControlledStatisticsRepository implements StatisticsRepository {
   Future<GeographyMilestones> getGeographyMilestones() {
     throw UnimplementedError(
       'Geography Milestones are not used by Overview Cubit tests.',
+    );
+  }
+
+  @override
+  Future<GeographyPersonalDetails> getGeographyPersonalDetails() {
+    throw UnimplementedError(
+      'Geography Personal Details are not used by this test.',
     );
   }
 }
