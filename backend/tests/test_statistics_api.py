@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from sqlalchemy import select
+from contextlib import contextmanager
 
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password
@@ -1818,3 +1819,407 @@ def test_statistics_geography_milestones_known_destination_uncertain_date(
 
     assert first_country["earliest_possible"] == "2024-01-01"
     assert first_country["latest_possible"] == "2024-06-01"
+
+
+def test_geography_personal_details_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 401
+
+
+def test_geography_personal_details_returns_residences_and_wishlist(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "residences": {
+            "country_count": 2,
+            "city_count": 0,
+            "residence_count": 2,
+            "countries": [
+                {
+                    "country_code": "FR",
+                    "country_name": "France",
+                    "cities": [],
+                },
+                {
+                    "country_code": "PT",
+                    "country_name": "Portugal",
+                    "cities": [],
+                },
+            ],
+        },
+        "wishlist": {
+            "country_count": 1,
+            "city_count": 0,
+            "countries": [
+                {
+                    "country_code": "JP",
+                    "country_name": "Japan",
+                },
+            ],
+            "cities": [],
+        },
+    }
+
+
+def test_geography_personal_details_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "residences": {
+            "country_count": 0,
+            "city_count": 0,
+            "residence_count": 0,
+            "countries": [],
+        },
+        "wishlist": {
+            "country_count": 0,
+            "city_count": 0,
+            "countries": [],
+            "cities": [],
+        },
+    }
+
+
+def test_geography_personal_details_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/geography/personal-details",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["residences"]["country_count"] == 2
+    assert payload["residences"]["residence_count"] == 2
+
+    assert payload["wishlist"]["country_count"] == 1
+    assert payload["wishlist"]["city_count"] == 0
+
+
+def test_geography_personal_details_wishlist_does_not_affect_exploration(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    personal_response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    coverage_response = statistics_client.get("/api/v1/statistics/geography/coverage")
+
+    assert personal_response.status_code == 200
+    assert coverage_response.status_code == 200
+
+    wishlist_codes = {
+        country["country_code"] for country in personal_response.json()["wishlist"]["countries"]
+    }
+
+    assert wishlist_codes == {"JP"}
+
+    # The existing fixture explores PT, ES and FR.
+    # Japan appears only on the wishlist.
+    assert coverage_response.json()["world"]["explored"] == 3
+
+
+def test_geography_personal_details_counts_repeated_residences_once_per_country(
+    statistics_client: TestClient,
+) -> None:
+    # Reuse the database session configured by statistics_client.
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        session.add(
+            Residence(
+                user_id=user_id,
+                country_code="PT",
+                started_on=date(2018, 1, 1),
+                ended_on=date(2019, 1, 1),
+                started_on_precision="month",
+                ended_on_precision="month",
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    residences = response.json()["residences"]
+
+    assert residences["residence_count"] == 3
+    assert residences["country_count"] == 2
+    assert residences["city_count"] == 0
+
+    assert [country["country_code"] for country in residences["countries"]] == ["FR", "PT"]
+
+
+def test_geography_personal_details_counts_explicit_wishlist_countries(
+    statistics_client: TestClient,
+) -> None:
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        session.add(
+            WishlistEntry(
+                user_id=user_id,
+                country_code="FR",
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    wishlist = response.json()["wishlist"]
+
+    assert wishlist["country_count"] == 2
+    assert wishlist["city_count"] == 0
+
+    assert wishlist["countries"] == [
+        {
+            "country_code": "FR",
+            "country_name": "France",
+        },
+        {
+            "country_code": "JP",
+            "country_name": "Japan",
+        },
+    ]
+
+
+def test_geography_personal_details_groups_residence_cities_by_country(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    residences = response.json()["residences"]
+
+    assert residences["residence_count"] == 4
+    assert residences["country_count"] == 2
+    assert residences["city_count"] == 2
+
+    assert residences["countries"] == [
+        {
+            "country_code": "FR",
+            "country_name": "France",
+            "cities": [],
+        },
+        {
+            "country_code": "PT",
+            "country_name": "Portugal",
+            "cities": [
+                {
+                    "city_id": 2267057,
+                    "city_name": "Lisbon",
+                },
+                {
+                    "city_id": 2735943,
+                    "city_name": "Porto",
+                },
+            ],
+        },
+    ]
+
+
+def test_geography_personal_details_deduplicates_residence_cities(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        session.add(
+            Residence(
+                user_id=user_id,
+                country_code="PT",
+                city_id=2267057,
+                started_on=date(2017, 1, 1),
+                ended_on=date(2018, 1, 1),
+                started_on_precision="month",
+                ended_on_precision="month",
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    residences = response.json()["residences"]
+
+    assert residences["residence_count"] == 5
+    assert residences["country_count"] == 2
+    assert residences["city_count"] == 2
+
+    portugal = next(
+        country for country in residences["countries"] if country["country_code"] == "PT"
+    )
+
+    assert portugal["cities"] == [
+        {
+            "city_id": 2267057,
+            "city_name": "Lisbon",
+        },
+        {
+            "city_id": 2735943,
+            "city_name": "Porto",
+        },
+    ]
+
+
+def test_geography_personal_details_counts_explicit_wishlist_cities(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        session.add(
+            WishlistEntry(
+                user_id=user_id,
+                city_id=2988507,
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    wishlist = response.json()["wishlist"]
+
+    assert wishlist["country_count"] == 1
+    assert wishlist["city_count"] == 1
+
+    assert wishlist["countries"] == [
+        {
+            "country_code": "JP",
+            "country_name": "Japan",
+        }
+    ]
+
+    assert wishlist["cities"] == [
+        {
+            "city_id": 2988507,
+            "city_name": "Paris",
+            "country_code": "FR",
+            "country_name": "France",
+        }
+    ]
+
+
+def test_geography_personal_details_keeps_country_and_city_wishlist_entries_separate(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                WishlistEntry(
+                    user_id=user_id,
+                    country_code="PT",
+                ),
+                WishlistEntry(
+                    user_id=user_id,
+                    city_id=2267057,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/personal-details")
+
+    assert response.status_code == 200
+
+    wishlist = response.json()["wishlist"]
+
+    assert wishlist["country_count"] == 2
+    assert wishlist["city_count"] == 1
+
+    assert wishlist["countries"] == [
+        {
+            "country_code": "JP",
+            "country_name": "Japan",
+        },
+        {
+            "country_code": "PT",
+            "country_name": "Portugal",
+        },
+    ]
+
+    assert wishlist["cities"] == [
+        {
+            "city_id": 2267057,
+            "city_name": "Lisbon",
+            "country_code": "PT",
+            "country_name": "Portugal",
+        },
+    ]

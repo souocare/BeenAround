@@ -27,6 +27,12 @@ from app.schemas.statistics_geography_milestones import (
 from app.services.statistics_geography_milestones import (
     get_geography_milestones,
 )
+from app.schemas.statistics_geography_personal_details import (
+    GeographyPersonalDetailsResponse,
+)
+from app.services.statistics_geography_personal_details import (
+    get_geography_personal_details,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -125,6 +131,22 @@ def get_my_geography_milestones(
     """Return geographic milestones for the authenticated user."""
 
     return get_geography_milestones(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/geography/personal-details",
+    response_model=GeographyPersonalDetailsResponse,
+)
+def get_my_geography_personal_details(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> GeographyPersonalDetailsResponse:
+    """Return residences and global wishlist statistics for the user."""
+
+    return get_geography_personal_details(
         session=session,
         user_id=user.id,
     )
