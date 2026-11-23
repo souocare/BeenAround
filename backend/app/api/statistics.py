@@ -39,6 +39,12 @@ from app.schemas.statistics_aviation_overview import (
 from app.services.statistics_aviation_overview import (
     get_aviation_overview,
 )
+from app.schemas.statistics_aviation_rankings import (
+    AviationRankingsResponse,
+)
+from app.services.statistics_aviation_rankings import (
+    get_aviation_rankings,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -169,6 +175,22 @@ def get_my_aviation_overview(
     """Return additional aviation statistics for the authenticated user."""
 
     return get_aviation_overview(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/aviation/rankings",
+    response_model=AviationRankingsResponse,
+)
+def get_my_aviation_rankings(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> AviationRankingsResponse:
+    """Return airport, airline and route rankings for the user."""
+
+    return get_aviation_rankings(
         session=session,
         user_id=user.id,
     )

@@ -2709,3 +2709,490 @@ def test_aviation_overview_returns_zeroes_without_flights(
         "flight_time_minutes": 0,
         "flights_with_duration": 0,
     }
+
+
+def test_aviation_rankings_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 401
+
+
+def test_aviation_rankings_counts_completed_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["airports"] == [
+        {
+            "airport_id": 1,
+            "airport_name": "Lisbon Airport",
+            "airport_code": "LIS",
+            "country_code": "PT",
+            "movement_count": 3,
+        },
+        {
+            "airport_id": 2,
+            "airport_name": "Porto Airport",
+            "airport_code": "OPO",
+            "country_code": "PT",
+            "movement_count": 2,
+        },
+        {
+            "airport_id": 3,
+            "airport_name": "Airport Without Coordinates",
+            "airport_code": "UNKNOWN-TEST",
+            "country_code": "FR",
+            "movement_count": 1,
+        },
+    ]
+
+    assert payload["airlines"] == []
+
+    assert payload["routes"] == [
+        {
+            "first_airport": {
+                "airport_id": 1,
+                "airport_name": "Lisbon Airport",
+                "airport_code": "LIS",
+                "country_code": "PT",
+            },
+            "second_airport": {
+                "airport_id": 2,
+                "airport_name": "Porto Airport",
+                "airport_code": "OPO",
+                "country_code": "PT",
+            },
+            "flight_count": 2,
+        },
+        {
+            "first_airport": {
+                "airport_id": 1,
+                "airport_name": "Lisbon Airport",
+                "airport_code": "LIS",
+                "country_code": "PT",
+            },
+            "second_airport": {
+                "airport_id": 3,
+                "airport_name": "Airport Without Coordinates",
+                "airport_code": "UNKNOWN-TEST",
+                "country_code": "FR",
+            },
+            "flight_count": 1,
+        },
+    ]
+
+
+def test_aviation_rankings_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert [
+        (airport["airport_id"], airport["movement_count"]) for airport in payload["airports"]
+    ] == [
+        (1, 1),
+        (2, 1),
+    ]
+
+    assert payload["airlines"] == []
+
+    assert len(payload["routes"]) == 1
+
+    assert payload["routes"][0]["flight_count"] == 1
+
+
+def test_aviation_rankings_returns_empty_lists_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports": [],
+        "airlines": [],
+        "routes": [],
+    }
+
+
+def test_aviation_rankings_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/aviation/rankings",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert len(payload["airports"]) == 3
+    assert len(payload["routes"]) == 2
+    assert payload["airlines"] == []
+
+
+def test_aviation_rankings_normalizes_catalog_and_manual_airlines(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        airline = Airline(
+            name="Ryanair",
+            iata_code="FR",
+            icao_code="RYR",
+        )
+
+        session.add(airline)
+        session.flush()
+
+        flown_flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flown_flights) == 3
+
+        # Catalog airline.
+        flown_flights[0].airline_id = airline.id
+
+        # Same airline, manually entered with different casing and spaces.
+        flown_flights[1].airline_name = "  RYANAIR  "
+
+        # A distinct airline.
+        flown_flights[2].airline_name = "easyJet"
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned_flight is not None
+
+        # Planned flights must never contribute.
+        planned_flight.airline_name = "TAP Air Portugal"
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    rankings_response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    overview_response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    highlights_response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert rankings_response.status_code == 200
+    assert overview_response.status_code == 200
+    assert highlights_response.status_code == 200
+
+    airlines = rankings_response.json()["airlines"]
+
+    assert len(airlines) == 2
+
+    assert airlines[0]["airline_name"].lower() == "ryanair"
+    assert airlines[0]["flight_count"] == 2
+
+    assert airlines[1]["airline_name"].lower() == "easyjet"
+    assert airlines[1]["flight_count"] == 1
+
+    # Overview must use the same airline normalization.
+    assert overview_response.json()["airlines_flown"] == 2
+
+    # Highlights must agree with the ranking.
+    most_flown = highlights_response.json()["aviation"]["most_flown_airline"]
+
+    assert most_flown is not None
+    assert most_flown["airline_name"].lower() == "ryanair"
+    assert most_flown["flight_count"] == 2
+
+
+def test_aviation_rankings_supports_airports_without_codes_or_country(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        airport = Airport(
+            id=101,
+            ident="TEST-NO-COUNTRY",
+            iata_code=None,
+            icao_code=None,
+            name="Airport Without Country",
+            country_code=None,
+            latitude=None,
+            longitude=None,
+            type="small_airport",
+            scheduled_service=False,
+        )
+
+        session.add(airport)
+        session.flush()
+
+        session.add(
+            Flight(
+                user_id=user_id,
+                departure_airport_id=1,
+                arrival_airport_id=airport.id,
+                departure_on=date(2025, 11, 1),
+                status="flown",
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    airport_ranking = next(item for item in payload["airports"] if item["airport_id"] == 101)
+
+    assert airport_ranking == {
+        "airport_id": 101,
+        "airport_name": "Airport Without Country",
+        "airport_code": "TEST-NO-COUNTRY",
+        "country_code": None,
+        "movement_count": 1,
+    }
+
+    route = next(item for item in payload["routes"] if item["second_airport"]["airport_id"] == 101)
+
+    assert route["first_airport"]["airport_code"] == "LIS"
+
+    assert route["second_airport"] == {
+        "airport_id": 101,
+        "airport_name": "Airport Without Country",
+        "airport_code": "TEST-NO-COUNTRY",
+        "country_code": None,
+    }
+
+    assert route["flight_count"] == 1
+
+
+def test_aviation_rankings_limits_airports_and_routes_deterministically(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        for airport_id in range(101, 107):
+            session.add(
+                Airport(
+                    id=airport_id,
+                    ident=f"TEST-{airport_id}",
+                    name=f"Test Airport {airport_id}",
+                    country_code="PT",
+                    latitude=None,
+                    longitude=None,
+                    type="small_airport",
+                    scheduled_service=False,
+                )
+            )
+
+        session.flush()
+
+        for airport_id in range(101, 107):
+            session.add(
+                Flight(
+                    user_id=user_id,
+                    departure_airport_id=1,
+                    arrival_airport_id=airport_id,
+                    departure_on=date(2025, 11, 1),
+                    status="flown",
+                )
+            )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    airports = payload["airports"]
+    routes = payload["routes"]
+
+    assert len(airports) == 5
+    assert len(routes) == 5
+
+    # Existing three movements + six additional departures.
+    assert airports[0]["airport_id"] == 1
+    assert airports[0]["movement_count"] == 9
+
+    # Porto remains second.
+    assert airports[1]["airport_id"] == 2
+    assert airports[1]["movement_count"] == 2
+
+    # All remaining airports have one movement.
+    # Ties must be resolved by airport ID.
+    assert [airport["airport_id"] for airport in airports] == [
+        1,
+        2,
+        3,
+        101,
+        102,
+    ]
+
+    # LIS <-> OPO remains the most frequently used route.
+    assert routes[0]["first_airport"]["airport_id"] == 1
+    assert routes[0]["second_airport"]["airport_id"] == 2
+    assert routes[0]["flight_count"] == 2
+
+    # Remaining routes are tied at one flight.
+    # Their order follows the normalized airport ID pairs.
+    assert [
+        (
+            route["first_airport"]["airport_id"],
+            route["second_airport"]["airport_id"],
+        )
+        for route in routes
+    ] == [
+        (1, 2),
+        (1, 3),
+        (1, 101),
+        (1, 102),
+        (1, 103),
+    ]
+
+
+def test_aviation_rankings_limits_airlines_and_orders_ties(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        airline_names = [
+            "Airline F",
+            "Airline C",
+            "Airline A",
+            "Airline E",
+            "Airline B",
+            "Airline D",
+        ]
+
+        for airline_name in airline_names:
+            session.add(
+                Flight(
+                    user_id=user_id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2025, 11, 1),
+                    airline_name=airline_name,
+                    status="flown",
+                )
+            )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    assert response.status_code == 200
+
+    airlines = response.json()["airlines"]
+
+    assert len(airlines) == 5
+
+    assert [airline["airline_name"] for airline in airlines] == [
+        "Airline A",
+        "Airline B",
+        "Airline C",
+        "Airline D",
+        "Airline E",
+    ]
+
+    assert all(airline["flight_count"] == 1 for airline in airlines)
+
+
+def test_aviation_rankings_excludes_unknown_airlines_without_excluding_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    rankings_response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    overview_response = statistics_client.get("/api/v1/statistics/overview")
+
+    assert rankings_response.status_code == 200
+    assert overview_response.status_code == 200
+
+    rankings = rankings_response.json()
+    summary = overview_response.json()["summary"]
+
+    # Three completed flights exist.
+    assert summary["flights"] == 3
+
+    # Unknown airlines are not included in the airline ranking.
+    assert rankings["airlines"] == []
+
+    # Airports and routes still count those flights.
+    assert len(rankings["airports"]) == 3
+    assert len(rankings["routes"]) == 2

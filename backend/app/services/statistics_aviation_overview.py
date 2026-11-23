@@ -13,7 +13,10 @@ from app.models.airport import Airport
 from app.schemas.statistics_aviation_overview import (
     AviationOverviewResponse,
 )
-
+from app.services.statistics_aviation_queries import (
+    airline_display_name,
+    normalized_airline_name,
+)
 from app.services.flight_time import calculate_flight_timing
 
 
@@ -49,14 +52,8 @@ def count_airlines_flown(
 ) -> int:
     """Count distinct identified airlines in completed flights."""
 
-    airline_name = func.trim(
-        func.coalesce(
-            Airline.name,
-            Flight.airline_name,
-        )
-    )
-
-    normalized_name = func.lower(airline_name)
+    airline_name = airline_display_name()
+    normalized_name = normalized_airline_name()
 
     statement = (
         select(func.count(distinct(normalized_name)))

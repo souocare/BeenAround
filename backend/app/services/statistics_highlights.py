@@ -44,6 +44,10 @@ from app.schemas.statistics_highlights import (
     MostFlightsTrip,
     TripsHighlights,
 )
+from app.services.statistics_aviation_queries import (
+    airline_display_name,
+    normalized_airline_name,
+)
 
 
 def _get_most_visited_country(
@@ -255,14 +259,8 @@ def _get_most_flown_airline(
     Names are grouped case-insensitively after trimming whitespace.
     """
 
-    airline_name = func.trim(
-        func.coalesce(
-            Airline.name,
-            Flight.airline_name,
-        )
-    )
-
-    normalized_name = func.lower(airline_name)
+    airline_name = airline_display_name()
+    normalized_name = normalized_airline_name()
 
     flight_count = func.count(Flight.id).label("flight_count")
 
