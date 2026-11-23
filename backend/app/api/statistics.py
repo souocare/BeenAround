@@ -21,6 +21,12 @@ from app.schemas.statistics_geography_rankings import (
 from app.services.statistics_geography_rankings import (
     get_geography_rankings,
 )
+from app.schemas.statistics_geography_milestones import (
+    GeographyMilestonesResponse,
+)
+from app.services.statistics_geography_milestones import (
+    get_geography_milestones,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -103,6 +109,22 @@ def get_my_geography_rankings(
     """Return geographic visit rankings for the authenticated user."""
 
     return get_geography_rankings(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/geography/milestones",
+    response_model=GeographyMilestonesResponse,
+)
+def get_my_geography_milestones(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> GeographyMilestonesResponse:
+    """Return geographic milestones for the authenticated user."""
+
+    return get_geography_milestones(
         session=session,
         user_id=user.id,
     )

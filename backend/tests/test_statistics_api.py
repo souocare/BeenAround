@@ -1532,6 +1532,7 @@ def test_statistics_geography_rankings_country_limit_and_ties(
         ("DE", 1),
     ]
 
+
 def test_statistics_geography_rankings_city_limit_and_ties(
     statistics_client: TestClient,
 ) -> None:
@@ -1544,9 +1545,7 @@ def test_statistics_geography_rankings_city_limit_and_ties(
     try:
         session = next(session_generator)
 
-        user = session.scalar(
-            select(User).where(User.username == "goncalo")
-        )
+        user = session.scalar(select(User).where(User.username == "goncalo"))
 
         assert user is not None
 
@@ -1593,9 +1592,7 @@ def test_statistics_geography_rankings_city_limit_and_ties(
 
     login_web(statistics_client)
 
-    response = statistics_client.get(
-        "/api/v1/statistics/geography/rankings"
-    )
+    response = statistics_client.get("/api/v1/statistics/geography/rankings")
 
     assert response.status_code == 200
 
@@ -1603,10 +1600,7 @@ def test_statistics_geography_rankings_city_limit_and_ties(
 
     assert len(cities) == 5
 
-    assert [
-        (city["city_id"], city["visit_count"])
-        for city in cities
-    ] == [
+    assert [(city["city_id"], city["visit_count"]) for city in cities] == [
         (2267057, 2),
         (1000001, 1),
         (1000002, 1),
@@ -1616,3 +1610,209 @@ def test_statistics_geography_rankings_city_limit_and_ties(
 
     # Porto only has a residence, not an explicit CityVisit.
     assert all(city["city_id"] != 2735943 for city in cities)
+
+
+def test_statistics_geography_milestones_countries(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["first_country"] == {
+        "status": "known",
+        "destination": {
+            "country_code": "PT",
+            "country_name": "Portugal",
+        },
+        "date": "2024-06-01",
+        "precision": "day",
+        "earliest_possible": "2024-06-01",
+        "latest_possible": "2024-06-01",
+    }
+
+    assert data["latest_new_country"] == {
+        "status": "known",
+        "destination": {
+            "country_code": "ES",
+            "country_name": "Spain",
+        },
+        "date": "2025-03-01",
+        "precision": "day",
+        "earliest_possible": "2025-03-01",
+        "latest_possible": "2025-03-01",
+    }
+
+    # Country visits do not imply city visits.
+    assert data["first_city"]["status"] == "unavailable"
+    assert data["latest_new_city"]["status"] == "unavailable"
+
+
+def test_statistics_geography_milestones_cities(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    expected_city = {
+        "status": "known",
+        "destination": {
+            "city_id": 2267057,
+            "city_name": "Lisbon",
+            "country_code": "PT",
+            "country_name": "Portugal",
+        },
+        "date": "2025-01-01",
+        "precision": "day",
+        "earliest_possible": "2025-01-01",
+        "latest_possible": "2025-01-01",
+    }
+
+    assert data["first_city"] == expected_city
+    assert data["latest_new_city"] == expected_city
+
+
+def test_statistics_geography_milestones_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["first_country"]["destination"]["country_code"] == "BR"
+    assert data["latest_new_country"]["destination"]["country_code"] == "BR"
+
+    assert data["first_city"]["destination"]["city_id"] == 2988507
+    assert data["latest_new_city"]["destination"]["city_id"] == 2988507
+
+    assert data["first_country"]["date"] == "2025-08-01"
+    assert data["first_city"]["date"] == "2025-06-01"
+
+
+def test_statistics_geography_milestones_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 401
+
+
+def test_statistics_geography_milestones_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/geography/milestones",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["first_country"]["status"] == "known"
+
+
+def test_statistics_geography_milestones_ambiguous_partial_dates(
+    statistics_client: TestClient,
+) -> None:
+    session_generator = statistics_client.app.dependency_overrides[get_db]()
+
+    try:
+        session = next(session_generator)
+
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+
+        session.add(
+            CountryVisit(
+                user_id=user.id,
+                country_code="ES",
+                started_on=date(2024, 1, 1),
+                ended_on=date(2024, 1, 1),
+                started_on_precision="year",
+                ended_on_precision="year",
+            )
+        )
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["first_country"]["status"] == "ambiguous"
+    assert data["first_country"]["destination"] is None
+
+
+def test_statistics_geography_milestones_known_destination_uncertain_date(
+    statistics_client: TestClient,
+) -> None:
+    session_generator = statistics_client.app.dependency_overrides[get_db]()
+
+    try:
+        session = next(session_generator)
+
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+
+        session.add(
+            CountryVisit(
+                user_id=user.id,
+                country_code="PT",
+                started_on=date(2024, 1, 1),
+                ended_on=date(2024, 1, 1),
+                started_on_precision="year",
+                ended_on_precision="year",
+            )
+        )
+
+        session.commit()
+
+    finally:
+        session_generator.close()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/geography/milestones")
+
+    assert response.status_code == 200
+
+    first_country = response.json()["first_country"]
+
+    assert first_country["status"] == "known"
+
+    assert first_country["destination"]["country_code"] == "PT"
+
+    assert first_country["date"] is None
+    assert first_country["precision"] is None
+
+    assert first_country["earliest_possible"] == "2024-01-01"
+    assert first_country["latest_possible"] == "2024-06-01"
