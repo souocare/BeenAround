@@ -1,7 +1,7 @@
 """Integration tests for authenticated travel statistics."""
 
 from collections.abc import Generator
-from datetime import date
+from datetime import date, time
 from pathlib import Path
 
 import pytest
@@ -30,6 +30,11 @@ from app.models.airline import Airline
 from app.models.trip_city_visit import TripCityVisit
 from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
+from app.services.statistics_aviation_overview import (
+    count_airlines_flown,
+    count_airports_used,
+    count_routes_flown,
+)
 
 from app.domain.geographic_distance import (
     great_circle_distance_km,
@@ -2223,3 +2228,484 @@ def test_geography_personal_details_keeps_country_and_city_wishlist_entries_sepa
             "country_name": "Portugal",
         },
     ]
+
+
+def test_aviation_overview_counts_completed_flight_destinations(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    session_generator = session_override()
+
+    try:
+        session = next(session_generator)
+
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        assert (
+            count_airports_used(
+                session=session,
+                user_id=user_id,
+            )
+            == 3
+        )
+
+        assert (
+            count_airlines_flown(
+                session=session,
+                user_id=user_id,
+            )
+            == 0
+        )
+
+        assert (
+            count_routes_flown(
+                session=session,
+                user_id=user_id,
+            )
+            == 2
+        )
+
+    finally:
+        session_generator.close()
+
+
+def test_aviation_overview_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 401
+
+
+def test_aviation_overview_returns_completed_flight_statistics(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports_used": 3,
+        "airlines_flown": 0,
+        "routes_flown": 2,
+        "flight_time_minutes": 0,
+        "flights_with_duration": 0,
+    }
+
+
+def test_aviation_overview_calculates_valid_flight_time(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flights) == 3
+
+        # LIS -> OPO: 90 minutes.
+        flights[0].departure_time = time(10, 0)
+        flights[0].arrival_on = flights[0].departure_on
+        flights[0].arrival_time = time(11, 30)
+
+        # OPO -> LIS: 60 minutes.
+        flights[1].departure_time = time(12, 0)
+        flights[1].arrival_on = flights[1].departure_on
+        flights[1].arrival_time = time(13, 0)
+
+        # LIS -> airport without timezone.
+        # Even with recorded times, its duration is unavailable.
+        flights[2].departure_time = time(14, 0)
+        flights[2].arrival_on = flights[2].departure_on
+        flights[2].arrival_time = time(16, 0)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports_used": 3,
+        "airlines_flown": 0,
+        "routes_flown": 2,
+        "flight_time_minutes": 150,
+        "flights_with_duration": 2,
+    }
+
+
+def test_aviation_overview_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["airports_used"] == 2
+    assert payload["airlines_flown"] == 0
+    assert payload["routes_flown"] == 1
+
+    assert payload["flight_time_minutes"] == 0
+    assert payload["flights_with_duration"] == 0
+
+
+def test_aviation_overview_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/aviation/overview",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports_used": 3,
+        "airlines_flown": 0,
+        "routes_flown": 2,
+        "flight_time_minutes": 0,
+        "flights_with_duration": 0,
+    }
+
+
+def test_aviation_overview_handles_different_airport_timezones(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        destination = session.get(Airport, 3)
+
+        assert lisbon is not None
+        assert destination is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        destination.timezone_id = "Europe/Paris"
+
+        flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.departure_airport_id == 1,
+                Flight.arrival_airport_id == 3,
+            )
+        )
+
+        assert flight is not None
+
+        flight.departure_time = time(10, 0)
+        flight.arrival_on = flight.departure_on
+        flight.arrival_time = time(13, 0)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["flight_time_minutes"] == 120
+    assert payload["flights_with_duration"] == 1
+
+
+def test_aviation_overview_deduplicates_catalog_and_manual_airlines(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        airline = Airline(
+            name="Ryanair",
+            iata_code="FR",
+            icao_code="RYR",
+        )
+
+        session.add(airline)
+        session.flush()
+
+        flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.departure_on)
+        ).all()
+
+        assert len(flights) == 3
+
+        # Catalog airline.
+        flights[0].airline_id = airline.id
+
+        # Same airline, manually entered with different formatting.
+        flights[1].airline_name = "  RYANAIR  "
+
+        # Another airline entered manually.
+        flights[2].airline_name = "easyJet"
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["airlines_flown"] == 2
+
+    # Airline information must not affect other aviation metrics.
+    assert payload["airports_used"] == 3
+    assert payload["routes_flown"] == 2
+
+
+def test_aviation_overview_excludes_fully_detailed_planned_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned_flight is not None
+
+        planned_flight.departure_time = time(10, 0)
+        planned_flight.arrival_on = planned_flight.departure_on
+        planned_flight.arrival_time = time(11, 30)
+        planned_flight.airline_name = "Ryanair"
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports_used": 3,
+        "airlines_flown": 0,
+        "routes_flown": 2,
+        "flight_time_minutes": 0,
+        "flights_with_duration": 0,
+    }
+
+
+def test_aviation_overview_excludes_ambiguous_dst_durations(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.departure_airport_id == 1,
+                Flight.arrival_airport_id == 2,
+            )
+        )
+
+        assert flight is not None
+
+        flight.departure_on = date(2025, 10, 26)
+        flight.departure_time = time(1, 30)
+
+        flight.arrival_on = date(2025, 10, 26)
+        flight.arrival_time = time(3, 30)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["flight_time_minutes"] == 0
+    assert payload["flights_with_duration"] == 0
+
+    # The flight still counts toward airport and route statistics.
+    assert payload["airports_used"] == 3
+    assert payload["routes_flown"] == 2
+
+
+def test_aviation_overview_excludes_nonexistent_dst_durations(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    session_override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(session_override)() as session:
+        user_id = session.scalar(select(User.id).where(User.username == "goncalo"))
+
+        assert user_id is not None
+
+        lisbon = session.get(Airport, 1)
+        porto = session.get(Airport, 2)
+
+        assert lisbon is not None
+        assert porto is not None
+
+        lisbon.timezone_id = "Europe/Lisbon"
+        porto.timezone_id = "Europe/Lisbon"
+
+        flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+                Flight.departure_airport_id == 1,
+                Flight.arrival_airport_id == 2,
+            )
+        )
+
+        assert flight is not None
+
+        flight.departure_on = date(2025, 3, 30)
+        flight.departure_time = time(1, 30)
+
+        flight.arrival_on = date(2025, 3, 30)
+        flight.arrival_time = time(4, 0)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["flight_time_minutes"] == 0
+    assert payload["flights_with_duration"] == 0
+
+    assert payload["airports_used"] == 3
+    assert payload["routes_flown"] == 2
+
+
+def test_aviation_overview_returns_zeroes_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "airports_used": 0,
+        "airlines_flown": 0,
+        "routes_flown": 0,
+        "flight_time_minutes": 0,
+        "flights_with_duration": 0,
+    }

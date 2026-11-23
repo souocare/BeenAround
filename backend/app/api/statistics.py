@@ -33,6 +33,12 @@ from app.schemas.statistics_geography_personal_details import (
 from app.services.statistics_geography_personal_details import (
     get_geography_personal_details,
 )
+from app.schemas.statistics_aviation_overview import (
+    AviationOverviewResponse,
+)
+from app.services.statistics_aviation_overview import (
+    get_aviation_overview,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -147,6 +153,22 @@ def get_my_geography_personal_details(
     """Return residences and global wishlist statistics for the user."""
 
     return get_geography_personal_details(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/aviation/overview",
+    response_model=AviationOverviewResponse,
+)
+def get_my_aviation_overview(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> AviationOverviewResponse:
+    """Return additional aviation statistics for the authenticated user."""
+
+    return get_aviation_overview(
         session=session,
         user_id=user.id,
     )
