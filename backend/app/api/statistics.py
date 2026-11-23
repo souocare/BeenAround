@@ -52,6 +52,14 @@ from app.services.statistics_aviation_flight_records import (
     get_aviation_flight_records,
 )
 
+from app.schemas.statistics_aviation_activity import (
+    AviationActivityResponse,
+)
+
+from app.services.statistics_aviation_activity import (
+    get_aviation_activity,
+)
+
 router = APIRouter(
     prefix="/statistics",
     tags=["Statistics"],
@@ -213,6 +221,22 @@ def get_my_aviation_flight_records(
     """Return distance and duration records for completed flights."""
 
     return get_aviation_flight_records(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/aviation/activity",
+    response_model=AviationActivityResponse,
+)
+def get_my_aviation_activity(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> AviationActivityResponse:
+    """Return annual completed-flight activity for the user."""
+
+    return get_aviation_activity(
         session=session,
         user_id=user.id,
     )

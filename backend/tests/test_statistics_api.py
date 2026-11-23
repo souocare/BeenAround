@@ -3795,3 +3795,225 @@ def test_aviation_flight_records_exclude_invalid_dst_times(
     # An invalid schedule must not invalidate geographic records.
     assert payload["longest_flight"] is not None
     assert payload["shortest_flight"] is not None
+
+
+def test_aviation_activity_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert response.status_code == 401
+
+
+def test_aviation_activity_without_flights(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "years": [],
+    }
+
+
+def test_aviation_activity_aggregates_completed_flights_by_year(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert len(payload["years"]) == 1
+
+    year = payload["years"][0]
+
+    assert year["year"] == 2025
+    assert year["flights"] == 3
+    assert year["flights_with_distance"] == 2
+
+    single_distance = great_circle_distance_km(
+        start_latitude=38.7742,
+        start_longitude=-9.1342,
+        end_latitude=41.2481,
+        end_longitude=-8.6814,
+    )
+
+    assert year["distance_km"] == pytest.approx(
+        round(single_distance * 2, 1),
+    )
+
+
+def test_aviation_activity_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert response.status_code == 200
+
+    years = response.json()["years"]
+
+    assert len(years) == 1
+
+    assert years[0]["year"] == 2025
+    assert years[0]["flights"] == 1
+    assert years[0]["flights_with_distance"] == 1
+
+
+def test_aviation_activity_orders_years_newest_first(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                Flight(
+                    user_id=user_id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2024, 6, 1),
+                    status="flown",
+                ),
+                Flight(
+                    user_id=user_id,
+                    departure_airport_id=1,
+                    arrival_airport_id=2,
+                    departure_on=date(2026, 6, 1),
+                    status="flown",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert response.status_code == 200
+
+    years = response.json()["years"]
+
+    assert [item["year"] for item in years] == [
+        2026,
+        2025,
+        2024,
+    ]
+
+    assert [item["flights"] for item in years] == [
+        1,
+        3,
+        1,
+    ]
+
+    assert all(item["flights_with_distance"] <= item["flights"] for item in years)
+
+
+def test_aviation_activity_matches_timeline_flight_counts(
+    statistics_client: TestClient,
+) -> None:
+    """Annual completed-flight counts must share the same source."""
+
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    timeline_response = statistics_client.get("/api/v1/statistics/timeline")
+
+    aviation_response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert timeline_response.status_code == 200
+    assert aviation_response.status_code == 200
+
+    timeline_years = {item["year"]: item["flights"] for item in timeline_response.json()["years"]}
+
+    aviation_years = {item["year"]: item["flights"] for item in aviation_response.json()["years"]}
+
+    for year, flights in aviation_years.items():
+        assert timeline_years[year] == flights
+
+    # Years with travel activity but no completed flights
+    # must remain valid in the general Timeline.
+    for year, flights in timeline_years.items():
+        if year not in aviation_years:
+            assert flights == 0
+
+
+def test_aviation_activity_matches_timeline_across_multiple_years(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add(
+            Flight(
+                user_id=user_id,
+                departure_airport_id=1,
+                arrival_airport_id=2,
+                departure_on=date(2026, 6, 10),
+                status="flown",
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    timeline_response = statistics_client.get("/api/v1/statistics/timeline")
+
+    aviation_response = statistics_client.get("/api/v1/statistics/aviation/activity")
+
+    assert timeline_response.status_code == 200
+    assert aviation_response.status_code == 200
+
+    timeline_flights = {year["year"]: year["flights"] for year in timeline_response.json()["years"]}
+
+    aviation_flights = {year["year"]: year["flights"] for year in aviation_response.json()["years"]}
+
+    assert timeline_flights[2025] == 3
+    assert timeline_flights[2026] == 1
+
+    assert aviation_flights == {
+        2026: 1,
+        2025: 3,
+    }
+
+    assert {
+        year: flights for year, flights in timeline_flights.items() if flights > 0
+    } == aviation_flights

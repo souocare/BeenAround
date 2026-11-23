@@ -33,6 +33,9 @@ from app.schemas.statistics import (
     StatisticsTimelineResponse,
     StatisticsTimelineYear,
 )
+from app.services.statistics_flight_activity import (
+    get_annual_flight_activity,
+)
 
 
 def _coverage(
@@ -367,31 +370,15 @@ def get_statistics_timeline(
         new_cities_by_year[year] = new_cities_by_year.get(year, 0) + 1
 
     # ---------------------------------------------------------
-    # 4. Annual new cities
-    # ---------------------------------------------------------
-
-    new_cities_by_year: dict[int, int] = {}
-
-    for year in first_year_by_city.values():
-        new_cities_by_year[year] = new_cities_by_year.get(year, 0) + 1
-
-    # ---------------------------------------------------------
     # 3. Completed flights by departure year
     # ---------------------------------------------------------
 
-    flight_dates = session.scalars(
-        select(Flight.departure_on).where(
-            Flight.user_id == user_id,
-            Flight.status == "flown",
-        )
-    ).all()
+    annual_flight_activity = get_annual_flight_activity(
+        session=session,
+        user_id=user_id,
+    )
 
-    flights_by_year: dict[int, int] = {}
-
-    for departure_on in flight_dates:
-        year = departure_on.year
-
-        flights_by_year[year] = flights_by_year.get(year, 0) + 1
+    flights_by_year = {activity.year: activity.flights for activity in annual_flight_activity}
 
     # ---------------------------------------------------------
     # 4. Trips by recorded start year
