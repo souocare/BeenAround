@@ -73,6 +73,7 @@ const sampleHighlights = StatisticsHighlights(
     mostUsedAirport: MostUsedAirport(
       airportId: 1,
       airportName: 'Lisbon Airport',
+      countryCode: 'PT',
       iataCode: 'LIS',
       icaoCode: 'LPPT',
       movementCount: 8,

@@ -22,6 +22,7 @@ void main() {
         'most_used_airport': {
           'airport_id': 1,
           'airport_name': 'Lisbon Airport',
+          'country_code': 'PT',
           'iata_code': 'LIS',
           'icao_code': 'LPPT',
           'movement_count': 8,

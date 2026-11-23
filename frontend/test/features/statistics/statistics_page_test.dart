@@ -150,4 +150,34 @@ void main() {
     // No additional Overview request.
     expect(repository.overviewRequestCount, 1);
   });
+  testWidgets('keeps Statistics navigation visible while scrolling', (
+    tester,
+  ) async {
+    final repository = FakeStatisticsPageRepository();
+
+    await tester.pumpWidget(
+      RepositoryProvider<StatisticsRepository>.value(
+        value: repository,
+        child: const MaterialApp(home: Scaffold(body: StatisticsPage())),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Geography').first);
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+
+    await tester.pumpAndSettle();
+
+    final navigation = find.byType(SliverPersistentHeader);
+
+    expect(navigation, findsOneWidget);
+
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('Geography'), findsOneWidget);
+    expect(find.text('Aviation'), findsOneWidget);
+    expect(find.text('Trips'), findsOneWidget);
+  });
 }
