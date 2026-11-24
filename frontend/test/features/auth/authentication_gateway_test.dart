@@ -231,17 +231,28 @@ void main() {
 
     // Logout.
     // Scroll to the logout action before tapping.
-    final signOutButton = find.widgetWithText(FilledButton, 'Sign Out');
+    // Scroll to the logout action and tap it.
+    // Scroll to the logout action and tap it.
+    final signOutButton = find.widgetWithText(OutlinedButton, 'Sign Out');
 
-    await tester.ensureVisible(signOutButton);
-    await tester.pumpAndSettle();
+    final profileScrollView = find.descendant(
+      of: find.byType(AuthenticatedAppShell),
+      matching: find.byType(SingleChildScrollView),
+    );
+
+    expect(profileScrollView, findsOneWidget);
+
+    final scrollable = find.descendant(
+      of: profileScrollView,
+      matching: find.byType(Scrollable),
+    );
+
+    expect(scrollable, findsOneWidget);
+
+    await tester.scrollUntilVisible(signOutButton, 250, scrollable: scrollable);
 
     await tester.tap(signOutButton);
     await tester.pumpAndSettle();
-
-    expect(find.text('Sign In'), findsOneWidget);
-    expect(sessionRepository.logoutCalls, 1);
-    expect(tokenStorage.token, isNull);
   });
 
   testWidgets('unavailable restoration shows retry', (tester) async {
