@@ -6664,3 +6664,135 @@ def test_trip_insights_are_user_isolated(
         "trips_without_dates": 0,
         "trips_with_completed_flights": 1,
     }
+
+
+def test_geography_rankings_match_highlights(
+    statistics_client: TestClient,
+) -> None:
+    """Geography highlights must match the leading ranking entries."""
+
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    rankings_response = statistics_client.get("/api/v1/statistics/geography/rankings")
+
+    highlights_response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert rankings_response.status_code == 200
+    assert highlights_response.status_code == 200
+
+    rankings = rankings_response.json()
+    highlights = highlights_response.json()["geography"]
+
+    assert rankings["countries"]
+    assert rankings["cities"]
+
+    top_country = rankings["countries"][0]
+    most_visited_country = highlights["most_visited_country"]
+
+    assert most_visited_country is not None
+
+    assert most_visited_country == {
+        "country_code": top_country["country_code"],
+        "country_name": top_country["country_name"],
+        "visit_count": top_country["visit_count"],
+    }
+
+    top_city = rankings["cities"][0]
+    most_visited_city = highlights["most_visited_city"]
+
+    assert most_visited_city is not None
+
+    assert most_visited_city == {
+        "city_id": top_city["city_id"],
+        "city_name": top_city["city_name"],
+        "country_code": top_city["country_code"],
+        "visit_count": top_city["visit_count"],
+    }
+
+
+def test_aviation_rankings_match_highlights(
+    statistics_client: TestClient,
+) -> None:
+    """Aviation highlights must match the leading ranking entries."""
+
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.id)
+        ).all()
+
+        assert len(flights) >= 3
+
+        flights[0].airline_name = "Ryanair"
+        flights[1].airline_name = "RYANAIR"
+
+        # The third flight intentionally has no airline.
+        assert flights[2].airline_id is None
+        assert flights[2].airline_name is None
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    rankings_response = statistics_client.get("/api/v1/statistics/aviation/rankings")
+
+    highlights_response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert rankings_response.status_code == 200
+    assert highlights_response.status_code == 200
+
+    rankings = rankings_response.json()
+    highlights = highlights_response.json()["aviation"]
+
+    # ---------------------------------------------------------
+    # Airport consistency
+    # ---------------------------------------------------------
+
+    assert rankings["airports"]
+
+    top_airport = rankings["airports"][0]
+    most_used_airport = highlights["most_used_airport"]
+
+    assert most_used_airport is not None
+
+    assert most_used_airport["airport_id"] == top_airport["airport_id"]
+    assert most_used_airport["airport_name"] == top_airport["airport_name"]
+    assert most_used_airport["country_code"] == top_airport["country_code"]
+    assert most_used_airport["movement_count"] == top_airport["movement_count"]
+
+    # ---------------------------------------------------------
+    # Airline consistency
+    # ---------------------------------------------------------
+
+    assert rankings["airlines"]
+
+    top_airline = rankings["airlines"][0]
+    most_flown_airline = highlights["most_flown_airline"]
+
+    assert most_flown_airline is not None
+
+    assert most_flown_airline == {
+        "airline_name": top_airline["airline_name"],
+        "flight_count": top_airline["flight_count"],
+    }
+
+    assert most_flown_airline["airline_name"].casefold() == "ryanair"
+    assert most_flown_airline["flight_count"] == 2
