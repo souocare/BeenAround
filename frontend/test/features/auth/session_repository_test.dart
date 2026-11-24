@@ -234,5 +234,43 @@ void main() {
 
       expect(requestCount, 0);
     });
+    test('GET /auth/me accepts null display name', () async {
+      final client = createClient((options) {
+        expect(options.method, 'GET');
+        expect(options.uri.path, '/api/v1/auth/me');
+
+        return jsonResponse({...userResponse(), 'display_name': null});
+      });
+
+      final repository = ApiSessionRepository(apiClient: client, isWeb: true);
+
+      final user = await repository.getCurrentUser();
+
+      expect(user.username, 'goncalo');
+      expect(user.displayName, isNull);
+      expect(user.effectiveDisplayName, 'goncalo');
+      expect(user.isAdmin, isTrue);
+    });
+    test('GET /auth/mobile/me accepts null display name', () async {
+      final client = createClient((options) {
+        expect(options.method, 'GET');
+        expect(options.uri.path, '/api/v1/auth/mobile/me');
+
+        expect(options.headers['Authorization'], 'Bearer access-token-1');
+
+        return jsonResponse({...userResponse(), 'display_name': null});
+      });
+
+      final repository = ApiSessionRepository(apiClient: client, isWeb: false);
+
+      final user = await repository.getCurrentUser(
+        accessToken: 'access-token-1',
+      );
+
+      expect(user.username, 'goncalo');
+      expect(user.displayName, isNull);
+      expect(user.effectiveDisplayName, 'goncalo');
+      expect(user.isAdmin, isTrue);
+    });
   });
 }

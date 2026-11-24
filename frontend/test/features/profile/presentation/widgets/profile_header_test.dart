@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Widget buildSubject({
     required String username,
-    required String displayName,
+    required String? displayName,
     bool isAdmin = false,
   }) {
     return MaterialApp(
@@ -69,5 +69,27 @@ void main() {
     );
 
     expect(find.text('MC'), findsOneWidget);
+  });
+  testWidgets('falls back to username when display name is null', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildSubject(username: 'goncalo', displayName: null),
+    );
+
+    expect(find.text('goncalo'), findsOneWidget);
+    expect(find.text('@goncalo'), findsOneWidget);
+    expect(find.text('G'), findsOneWidget);
+  });
+  testWidgets('falls back to username for whitespace-only display name', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildSubject(username: 'souocare', displayName: '   '),
+    );
+
+    expect(find.text('souocare'), findsOneWidget);
+    expect(find.text('@souocare'), findsOneWidget);
+    expect(find.text('S'), findsOneWidget);
   });
 }

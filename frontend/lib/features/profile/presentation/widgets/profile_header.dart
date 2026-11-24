@@ -12,10 +12,7 @@ class ProfileHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    final displayName = user.displayName.trim().isNotEmpty
-        ? user.displayName.trim()
-        : user.username;
-
+    final displayName = user.effectiveDisplayName;
     final initials = _initialsFor(displayName);
 
     return Column(
