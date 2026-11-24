@@ -87,3 +87,30 @@ class AuthSessionRepository:
         result = self._session.execute(statement)
 
         return result.rowcount == 1
+
+    def revoke_other_sessions(
+        self,
+        *,
+        user_id: UUID,
+        exclude_session_id: UUID,
+        now: datetime,
+    ) -> int:
+        """Revoke all other active sessions without committing.
+
+        The caller owns the transaction.
+        """
+
+        statement = (
+            update(AuthSession)
+            .where(
+                AuthSession.user_id == user_id,
+                AuthSession.id != exclude_session_id,
+                AuthSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
+        result = self._session.execute(statement)
+
+        return result.rowcount
