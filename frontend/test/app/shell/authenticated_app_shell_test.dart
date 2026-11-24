@@ -1,6 +1,7 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:beenaround/features/statistics/domain/statistics_highlights.dart';
@@ -246,7 +247,7 @@ class FakeTripRepository implements TripRepository {
   }
 }
 
-class FakeStatisticsRepository implements StatisticsRepository {
+class FakeStatisticsRepository extends Fake implements StatisticsRepository {
   @override
   Future<StatisticsOverview> getOverview() async {
     return const StatisticsOverview(
@@ -335,6 +336,17 @@ class FakeStatisticsRepository implements StatisticsRepository {
         'countries': [],
         'cities': [],
       },
+    });
+  }
+
+  @override
+  Future<AviationOverview> getAviationOverview() async {
+    return AviationOverview.fromJson({
+      'airports_used': 0,
+      'airlines_flown': 0,
+      'routes_flown': 0,
+      'flight_time_minutes': 0,
+      'flights_with_duration': 0,
     });
   }
 }

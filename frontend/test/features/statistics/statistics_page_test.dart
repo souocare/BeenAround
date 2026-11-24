@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
 import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
@@ -11,13 +12,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class FakeStatisticsPageRepository implements StatisticsRepository {
+class FakeStatisticsPageRepository extends Fake
+    implements StatisticsRepository {
   int overviewRequestCount = 0;
   int timelineRequestCount = 0;
   int highlightsRequestCount = 0;
   int geographyRankingsRequestCount = 0;
   int geographyMilestonesRequestCount = 0;
   int geographyPersonalDetailsRequestCount = 0;
+  int aviationOverviewRequestCount = 0;
 
   @override
   Future<StatisticsOverview> getOverview() async {
@@ -119,6 +122,19 @@ class FakeStatisticsPageRepository implements StatisticsRepository {
         'countries': [],
         'cities': [],
       },
+    });
+  }
+
+  @override
+  Future<AviationOverview> getAviationOverview() async {
+    aviationOverviewRequestCount++;
+
+    return AviationOverview.fromJson({
+      'airports_used': 0,
+      'airlines_flown': 0,
+      'routes_flown': 0,
+      'flight_time_minutes': 0,
+      'flights_with_duration': 0,
     });
   }
 }

@@ -11,7 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beenaround/app/widgets/app_error_state.dart';
 
-class FakeHighlightsRepository implements StatisticsRepository {
+class FakeHighlightsRepository extends Fake implements StatisticsRepository {
   FakeHighlightsRepository({required this.highlights, this.error});
 
   final StatisticsHighlights? highlights;

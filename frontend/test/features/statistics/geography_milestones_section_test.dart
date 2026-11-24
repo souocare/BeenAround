@@ -11,7 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class FakeMilestonesSectionRepository implements StatisticsRepository {
+class FakeMilestonesSectionRepository extends Fake
+    implements StatisticsRepository {
   FakeMilestonesSectionRepository({GeographyMilestones? milestones, this.error})
     : milestones = milestones ?? testMilestones;
 

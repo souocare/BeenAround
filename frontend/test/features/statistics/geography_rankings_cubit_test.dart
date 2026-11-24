@@ -12,7 +12,8 @@ import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
-class ControlledGeographyRankingsRepository implements StatisticsRepository {
+class ControlledGeographyRankingsRepository extends Fake
+    implements StatisticsRepository {
   final requests = <Completer<GeographyRankings>>[];
 
   @override

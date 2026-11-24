@@ -11,7 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class FakeGeographyRankingsRepository implements StatisticsRepository {
+class FakeGeographyRankingsRepository extends Fake
+    implements StatisticsRepository {
   FakeGeographyRankingsRepository({this.rankings = testRankings, this.error});
 
   GeographyRankings rankings;

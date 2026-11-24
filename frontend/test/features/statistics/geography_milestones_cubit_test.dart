@@ -13,7 +13,8 @@ import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
-class ControlledMilestonesRepository implements StatisticsRepository {
+class ControlledMilestonesRepository extends Fake
+    implements StatisticsRepository {
   final requests = <Completer<GeographyMilestones>>[];
 
   @override

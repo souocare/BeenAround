@@ -13,7 +13,8 @@ import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/statistics_timeline.dart';
 
-class ControlledHighlightsRepository implements StatisticsRepository {
+class ControlledHighlightsRepository extends Fake
+    implements StatisticsRepository {
   final requests = <Completer<StatisticsHighlights>>[];
 
   @override

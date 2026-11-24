@@ -1,5 +1,6 @@
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/trip_statistics_overview.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/trip_statistics_metric_card.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/trip_statistics_overview_section.dart';
 
 import 'package:flutter/material.dart';
@@ -172,6 +173,67 @@ void main() {
 
     expect(find.text('Total Trips'), findsOneWidget);
     expect(find.text('Trips with Flights'), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('uses two columns on a typical mobile screen', (tester) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final repository = FakeTripOverviewRepository();
+
+    await tester.pumpWidget(buildTestWidget(repository));
+    await tester.pumpAndSettle();
+
+    final cards = find.byType(TripStatisticsMetricCard);
+
+    expect(cards, findsNWidgets(4));
+
+    final first = tester.getTopLeft(cards.at(0));
+    final second = tester.getTopLeft(cards.at(1));
+    final third = tester.getTopLeft(cards.at(2));
+
+    // First two cards share the same row.
+    expect(first.dy, second.dy);
+
+    // Second card is positioned to the right.
+    expect(second.dx, greaterThan(first.dx));
+
+    // Third card starts a new row.
+    expect(third.dy, greaterThan(first.dy));
+
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('uses one column when available width is very narrow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(300, 700);
+    tester.view.devicePixelRatio = 1;
+
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final repository = FakeTripOverviewRepository();
+
+    await tester.pumpWidget(buildTestWidget(repository));
+    await tester.pumpAndSettle();
+
+    final cards = find.byType(TripStatisticsMetricCard);
+
+    expect(cards, findsNWidgets(4));
+
+    final first = tester.getTopLeft(cards.at(0));
+    final second = tester.getTopLeft(cards.at(1));
+
+    expect(first.dx, second.dx);
+    expect(second.dy, greaterThan(first.dy));
 
     expect(tester.takeException(), isNull);
   });
