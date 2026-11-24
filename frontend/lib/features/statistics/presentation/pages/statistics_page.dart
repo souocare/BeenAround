@@ -10,6 +10,7 @@ import 'package:beenaround/features/statistics/presentation/widgets/statistics_t
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_highlights_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_statistics_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/trip_statistics_overview_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -128,7 +129,7 @@ class _StatisticsViewState extends State<_StatisticsView> {
               _StatisticsSection.overview => const _OverviewContent(),
               _StatisticsSection.geography => const _GeographyContent(),
               _StatisticsSection.aviation => const _AviationContent(),
-              _StatisticsSection.trips => const _StatisticsSectionPlaceholder(),
+              _StatisticsSection.trips => const _TripsContent(),
             },
           ),
         ),
@@ -211,35 +212,6 @@ class _OverviewContent extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _StatisticsSectionPlaceholder extends StatelessWidget {
-  const _StatisticsSectionPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 56),
-      child: Column(
-        children: [
-          Icon(
-            Icons.insights_outlined,
-            size: 42,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-
-          const SizedBox(height: 16),
-
-          Text(
-            'More statistics coming soon',
-            style: theme.textTheme.titleMedium,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -379,5 +351,17 @@ class _StatisticsStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _StatisticsStickyHeaderDelegate oldDelegate) {
     return oldDelegate.child != child ||
         oldDelegate.backgroundColor != backgroundColor;
+  }
+}
+
+class _TripsContent extends StatelessWidget {
+  const _TripsContent();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [TripStatisticsOverviewSection()],
+    );
   }
 }

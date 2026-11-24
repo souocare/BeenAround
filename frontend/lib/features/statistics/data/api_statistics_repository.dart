@@ -2,6 +2,7 @@ import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
 import 'package:beenaround/features/statistics/domain/aviation_rankings.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
+import 'package:beenaround/features/statistics/domain/trip_statistics_overview.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -212,6 +213,27 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return AviationFlightActivity.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<TripStatisticsOverview> getTripStatisticsOverview() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/trips/overview',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing Trip Statistics Overview response.',
+        );
+      }
+
+      return TripStatisticsOverview.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }
