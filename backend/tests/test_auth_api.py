@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.core.access_tokens import AccessTokenService
 from app.core.config import Settings, get_settings
@@ -1169,3 +1170,77 @@ def test_web_cookie_requires_csrf_even_with_valid_bearer(
 
     assert listed.status_code == 200
     assert listed.json()["total"] == 0
+
+
+def test_web_authentication_supports_null_display_name(
+    auth_client: tuple[TestClient, Session],
+) -> None:
+    client, session = auth_client
+
+    user = session.scalars(select(User).where(User.username == "goncalo")).one()
+    user.display_name = None
+    session.commit()
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    identity = login_response.json()["user"]
+
+    assert identity["username"] == "goncalo"
+    assert identity["display_name"] is None
+    assert identity["is_admin"] is False
+
+    assert "password_hash" not in identity
+    assert "email" not in identity
+
+    me_response = client.get("/api/v1/auth/me")
+
+    assert me_response.status_code == 200
+    assert me_response.json()["display_name"] is None
+
+
+def test_mobile_authentication_supports_null_display_name(
+    auth_client: tuple[TestClient, Session],
+) -> None:
+    client, session = auth_client
+
+    user = session.scalars(select(User).where(User.username == "goncalo")).one()
+    user.display_name = None
+    session.commit()
+
+    login_response = client.post(
+        "/api/v1/auth/mobile/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    body = login_response.json()
+
+    assert body["user"]["username"] == "goncalo"
+    assert body["user"]["display_name"] is None
+
+    access_token = body["access_token"]
+
+    me_response = client.get(
+        "/api/v1/auth/mobile/me",
+        headers={
+            "Authorization": f"Bearer {access_token}",
+        },
+    )
+
+    assert me_response.status_code == 200
+    assert me_response.json()["display_name"] is None
+
+    assert "password_hash" not in me_response.json()
+    assert "email" not in me_response.json()

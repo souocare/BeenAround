@@ -1,8 +1,18 @@
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.setup import SetupResponse
+
+class AuthenticatedUserResponse(BaseModel):
+    """Minimal public identity returned by authentication endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    username: str
+    display_name: str | None
+    is_admin: bool
 
 
 class LoginRequest(BaseModel):
@@ -13,7 +23,7 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    user: SetupResponse
+    user: AuthenticatedUserResponse
 
 
 class MobileLoginResponse(BaseModel):
@@ -23,7 +33,7 @@ class MobileLoginResponse(BaseModel):
     refresh_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
-    user: SetupResponse
+    user: AuthenticatedUserResponse
 
 
 class MobileRefreshRequest(BaseModel):

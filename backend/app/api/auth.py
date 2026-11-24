@@ -15,6 +15,7 @@ from app.db.session import get_db
 from app.models.auth_session import AuthSessionType
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.auth import (
+    AuthenticatedUserResponse,
     LoginRequest,
     LoginResponse,
     MobileLoginResponse,
@@ -22,7 +23,6 @@ from app.schemas.auth import (
     MobileRefreshRequest,
     MobileRefreshResponse,
 )
-from app.schemas.setup import SetupResponse
 from app.services.auth_sessions import AuthSessionService, InvalidRefreshTokenError
 from app.services.authentication import (
     AuthenticationService,
@@ -79,15 +79,15 @@ def login(
     response.headers["Cache-Control"] = "no-store"
 
     return LoginResponse(
-        user=SetupResponse.model_validate(user),
+        user=AuthenticatedUserResponse.model_validate(user),
     )
 
 
-@router.get("/me", response_model=SetupResponse)
-def get_me(user: CurrentUser) -> SetupResponse:
+@router.get("/me", response_model=AuthenticatedUserResponse)
+def get_me(user: CurrentUser) -> AuthenticatedUserResponse:
     """Return the currently authenticated user."""
 
-    return SetupResponse.model_validate(user)
+    return AuthenticatedUserResponse.model_validate(user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -179,20 +179,20 @@ def mobile_login(
         access_token=access_token,
         refresh_token=created_session.credential,
         expires_in=int(token_service.expiration.total_seconds()),
-        user=SetupResponse.model_validate(user),
+        user=AuthenticatedUserResponse.model_validate(user),
     )
 
 
 @router.get(
     "/mobile/me",
-    response_model=SetupResponse,
+    response_model=AuthenticatedUserResponse,
 )
 def get_mobile_me(
     user: CurrentMobileUser,
-) -> SetupResponse:
+) -> AuthenticatedUserResponse:
     """Return the currently authenticated Mobile user."""
 
-    return SetupResponse.model_validate(user)
+    return AuthenticatedUserResponse.model_validate(user)
 
 
 @router.post(
