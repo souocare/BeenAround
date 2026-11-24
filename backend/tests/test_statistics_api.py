@@ -6454,3 +6454,213 @@ def test_trip_insights_undated_count_matches_overview(
     expected_undated = overview["total_trips"] - overview["dated_trips"]
 
     assert insights["trips_without_dates"] == expected_undated
+
+
+def test_trip_insights_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    """Only owned Trips and explicitly associated records contribute."""
+
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user = session.scalar(
+            select(User).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user = session.scalar(
+            select(User).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user is not None
+        assert second_user is not None
+
+        # -----------------------------------------------------
+        # 1. Existing Trips
+        # -----------------------------------------------------
+
+        first_trip = session.scalar(
+            select(Trip).where(
+                Trip.user_id == first_user.id,
+                Trip.name == "Portugal Trip",
+            )
+        )
+
+        first_user_undated_trip = session.scalar(
+            select(Trip).where(
+                Trip.user_id == first_user.id,
+                Trip.name == "Another Trip",
+            )
+        )
+
+        second_trip = session.scalar(
+            select(Trip).where(
+                Trip.user_id == second_user.id,
+                Trip.name == "Other User Trip",
+            )
+        )
+
+        assert first_trip is not None
+        assert first_user_undated_trip is not None
+        assert second_trip is not None
+
+        # First user: one dated Trip, one undated Trip.
+        first_trip.started_on = date(2025, 6, 1)
+        first_trip.started_on_precision = "day"
+
+        assert first_user_undated_trip.started_on is None
+        assert first_user_undated_trip.ended_on is None
+
+        # Second user: one dated Trip.
+        second_trip.started_on = date(2025, 7, 1)
+        second_trip.started_on_precision = "day"
+
+        second_trip.ended_on = date(2025, 7, 10)
+        second_trip.ended_on_precision = "day"
+
+        # -----------------------------------------------------
+        # 2. Country and City Visits
+        # -----------------------------------------------------
+
+        portugal_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == first_user.id,
+                CountryVisit.country_code == "PT",
+            )
+        )
+
+        lisbon_visit = session.scalar(
+            select(CityVisit).where(
+                CityVisit.user_id == first_user.id,
+                CityVisit.city_id == 2267057,
+            )
+        )
+
+        brazil_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == second_user.id,
+                CountryVisit.country_code == "BR",
+            )
+        )
+
+        assert portugal_visit is not None
+        assert lisbon_visit is not None
+        assert brazil_visit is not None
+
+        # -----------------------------------------------------
+        # 3. Flights
+        # -----------------------------------------------------
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == first_user.id,
+                Flight.status == "planned",
+            )
+        )
+
+        completed_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == second_user.id,
+                Flight.status == "flown",
+            )
+        )
+
+        assert planned_flight is not None
+        assert completed_flight is not None
+
+        # -----------------------------------------------------
+        # 4. Explicit Trip Associations
+        # -----------------------------------------------------
+
+        session.add_all(
+            [
+                # First user:
+                #
+                # Portugal through both a Country Visit
+                # and a City Visit.
+                #
+                # Must count as ONE distinct country.
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=portugal_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=first_trip.id,
+                    city_visit_id=lisbon_visit.id,
+                ),
+                # Planned flight contributes to average
+                # flights, but not completed-flight Trips.
+                TripFlight(
+                    trip_id=first_trip.id,
+                    flight_id=planned_flight.id,
+                ),
+                # Second user:
+                #
+                # Brazil and one completed flight.
+                TripCountryVisit(
+                    trip_id=second_trip.id,
+                    country_visit_id=brazil_visit.id,
+                ),
+                TripFlight(
+                    trip_id=second_trip.id,
+                    flight_id=completed_flight.id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    # ---------------------------------------------------------
+    # 5. Authenticate users independently
+    # ---------------------------------------------------------
+
+    first_headers = login_mobile(
+        statistics_client,
+        username="goncalo",
+    )
+
+    second_headers = login_mobile(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    # ---------------------------------------------------------
+    # 6. Request personal Trip Insights
+    # ---------------------------------------------------------
+
+    first_response = statistics_client.get(
+        "/api/v1/statistics/trips/insights",
+        headers=first_headers,
+    )
+
+    second_response = statistics_client.get(
+        "/api/v1/statistics/trips/insights",
+        headers=second_headers,
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    # ---------------------------------------------------------
+    # 7. Verify exact isolated responses
+    # ---------------------------------------------------------
+
+    assert first_response.json() == {
+        "average_countries_per_trip": 0.5,
+        "average_flights_per_trip": 0.5,
+        "trips_without_dates": 1,
+        "trips_with_completed_flights": 0,
+    }
+
+    assert second_response.json() == {
+        "average_countries_per_trip": 1.0,
+        "average_flights_per_trip": 1.0,
+        "trips_without_dates": 0,
+        "trips_with_completed_flights": 1,
+    }
