@@ -1,6 +1,11 @@
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.schemas.identity_fields import (
+    normalize_display_name,
+    normalize_email,
+    normalize_username,
+)
 
 
 class SetupStatusResponse(BaseModel):
