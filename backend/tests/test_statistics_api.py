@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from sqlalchemy import select
+from sqlalchemy import func
 from contextlib import contextmanager
 
 from app.core.config import Settings, get_settings
@@ -53,6 +54,7 @@ from app.services.statistics_trip_association_records import (
     get_trip_country_codes_by_trip,
     get_trip_flight_ids_by_trip,
 )
+from app.services.statistics_trip_insights import _average
 
 TEST_PASSWORD = "correct-password-123"
 
@@ -6124,3 +6126,331 @@ def test_trip_insights_shared_flight_aggregation(
         assert completed_flights[trip.id] == {
             flown_flight.id,
         }
+
+
+def test_trip_insights_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert response.status_code == 401
+
+
+def test_trip_insights_without_trips(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "average_countries_per_trip": 0.0,
+        "average_flights_per_trip": 0.0,
+        "trips_without_dates": 0,
+        "trips_with_completed_flights": 0,
+    }
+
+
+def test_trip_insights_count_only_completely_undated_trips(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=user_id,
+                    name="No Dates",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Start Only",
+                    started_on=date(2025, 5, 10),
+                    started_on_precision="day",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="End Only",
+                    ended_on=date(2025, 5, 15),
+                    ended_on_precision="day",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Complete Dates",
+                    started_on=date(2025, 6, 1),
+                    started_on_precision="day",
+                    ended_on=date(2025, 6, 10),
+                    ended_on_precision="day",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "average_countries_per_trip": 0.0,
+        "average_flights_per_trip": 0.0,
+        "trips_without_dates": 1,
+        "trips_with_completed_flights": 0,
+    }
+
+
+def test_trip_insights_calculate_association_averages(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip_ids = session.scalars(
+            select(Trip.id)
+            .where(
+                Trip.user_id == user_id,
+            )
+            .order_by(Trip.id)
+        ).all()
+
+        assert len(trip_ids) >= 2
+
+        first_trip_id = trip_ids[0]
+        second_trip_id = trip_ids[1]
+
+        portugal_visits = session.scalars(
+            select(CountryVisit)
+            .where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+            .order_by(CountryVisit.id)
+        ).all()
+
+        spain_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "ES",
+            )
+        )
+
+        lisbon_visit = session.scalar(
+            select(CityVisit).where(
+                CityVisit.user_id == user_id,
+                CityVisit.city_id == 2267057,
+            )
+        )
+
+        flown_flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(Flight.id)
+        ).all()
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert len(portugal_visits) == 2
+        assert spain_visit is not None
+        assert lisbon_visit is not None
+
+        assert len(flown_flights) >= 2
+        assert planned_flight is not None
+
+        session.add_all(
+            [
+                # First Trip: Portugal + Spain.
+                TripCountryVisit(
+                    trip_id=first_trip_id,
+                    country_visit_id=portugal_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=first_trip_id,
+                    country_visit_id=spain_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=first_trip_id,
+                    city_visit_id=lisbon_visit.id,
+                ),
+                # Second Trip: Portugal.
+                TripCountryVisit(
+                    trip_id=second_trip_id,
+                    country_visit_id=portugal_visits[1].id,
+                ),
+                # First Trip: one completed + one planned flight.
+                TripFlight(
+                    trip_id=first_trip_id,
+                    flight_id=flown_flights[0].id,
+                ),
+                TripFlight(
+                    trip_id=first_trip_id,
+                    flight_id=planned_flight.id,
+                ),
+                # Second Trip: one completed flight.
+                TripFlight(
+                    trip_id=second_trip_id,
+                    flight_id=flown_flights[1].id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+        total_trips = len(trip_ids)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    # Three country contributions across two Trips:
+    # First Trip: PT + ES = 2.
+    # Second Trip: PT = 1.
+    expected_country_average = round(3 / total_trips, 2)
+
+    # Three flight associations:
+    # Two flown, one planned.
+    expected_flight_average = round(3 / total_trips, 2)
+
+    assert payload["average_countries_per_trip"] == (expected_country_average)
+
+    assert payload["average_flights_per_trip"] == (expected_flight_average)
+
+    assert payload["trips_with_completed_flights"] == 2
+
+
+def test_trip_insights_average_uses_half_up_rounding() -> None:
+    assert _average(total=0, count=0) == 0.0
+
+    assert _average(total=5, count=2) == 2.5
+
+    assert _average(total=1, count=3) == 0.33
+
+    assert _average(total=2, count=3) == 0.67
+
+    # 1 / 8 = 0.125.
+    # ROUND_HALF_UP rounds this to 0.13.
+    assert _average(total=1, count=8) == 0.13
+
+
+def test_trip_insights_planned_flights_affect_average_only(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Future Flight Trip",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        trip_id = trip.id
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned_flight is not None
+
+        session.add(
+            TripFlight(
+                trip_id=trip_id,
+                flight_id=planned_flight.id,
+            )
+        )
+
+        total_trips = session.scalar(
+            select(func.count(Trip.id)).where(
+                Trip.user_id == user_id,
+            )
+        )
+
+        assert total_trips is not None
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["average_flights_per_trip"] == round(
+        1 / total_trips,
+        2,
+    )
+
+    assert payload["trips_with_completed_flights"] == 0
+
+
+def test_trip_insights_undated_count_matches_overview(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    overview_response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    insights_response = statistics_client.get("/api/v1/statistics/trips/insights")
+
+    assert overview_response.status_code == 200
+    assert insights_response.status_code == 200
+
+    overview = overview_response.json()
+    insights = insights_response.json()
+
+    expected_undated = overview["total_trips"] - overview["dated_trips"]
+
+    assert insights["trips_without_dates"] == expected_undated

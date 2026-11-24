@@ -73,6 +73,13 @@ from app.schemas.statistics_trip_records import (
 from app.services.statistics_trip_records import (
     get_trip_records,
 )
+from app.schemas.statistics_trip_insights import (
+    TripInsightsResponse,
+)
+
+from app.services.statistics_trip_insights import (
+    get_trip_insights,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -283,6 +290,22 @@ def get_my_trip_records(
     """Return personal records for the user's organized Trips."""
 
     return get_trip_records(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/trips/insights",
+    response_model=TripInsightsResponse,
+)
+def get_my_trip_insights(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> TripInsightsResponse:
+    """Return personal Trip organization insights."""
+
+    return get_trip_insights(
         session=session,
         user_id=user.id,
     )
