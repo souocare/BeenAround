@@ -5,6 +5,7 @@ from alembic import context
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import create_database_engine
+from migrations.schema_filters import include_schema_object_name
 from app.models import (
     auth_session,  # noqa: F401
     airline,  # noqa: F401
@@ -41,6 +42,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_name=include_schema_object_name,
     )
 
     with context.begin_transaction():
@@ -76,6 +78,7 @@ def run_migrations_online() -> None:
                     connection=connection,
                     target_metadata=target_metadata,
                     compare_type=True,
+                    include_name=include_schema_object_name,
                 )
 
                 with context.begin_transaction():
