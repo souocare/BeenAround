@@ -87,8 +87,12 @@ class CountryVisitRepository:
         ended_on: date | None,
         started_on_precision: DatePrecision | None,
         ended_on_precision: DatePrecision | None,
+        commit: bool = True,
     ) -> CountryVisit:
-        """Persist validated changes to an existing country visit."""
+        """Persist validated changes to an existing country visit.
+
+        When commit=False, the caller owns the transaction.
+        """
 
         visit.country_code = country_code
         visit.started_on = started_on
@@ -96,8 +100,11 @@ class CountryVisitRepository:
         visit.ended_on = ended_on
         visit.ended_on_precision = ended_on_precision
 
-        self._session.commit()
-        self._session.refresh(visit)
+        if commit:
+            self._session.commit()
+            self._session.refresh(visit)
+        else:
+            self._session.flush()
 
         return visit
 

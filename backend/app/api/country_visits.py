@@ -22,6 +22,14 @@ from app.schemas.country_visits import (
     CountryVisitResponse,
     CountryVisitUpdate,
 )
+from app.api.trips import get_write_engine
+
+from app.services.country_visit_writes import (
+    CountryDestinationNotFound,
+    CountryVisitNotFound,
+    InvalidCountryVisitUpdate,
+    update_country_visit_record,
+)
 
 router = APIRouter(
     prefix="/country-visits",
@@ -95,112 +103,35 @@ def update_country_visit(
     user: CurrentApiUser,
     session: DatabaseSession,
 ) -> CountryVisitResponse:
-    """Update a country visit owned by the authenticated user."""
-
-    repository = CountryVisitRepository(session)
-
-    visit = repository.get_for_user(
-        visit_id=visit_id,
-        user_id=user.id,
-    )
-
-    if visit is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Country visit not found.",
-        )
-
-    changes = payload.model_dump(exclude_unset=True)
-
-    country_code = changes.get(
-        "country_code",
-        visit.country_code,
-    )
+    """Update an owned country visit atomically."""
 
     try:
-        (
-            started_on,
-            started_on_precision,
-            ended_on,
-            ended_on_precision,
-        ) = resolve_partial_visit_update(
-            current_started_on=visit.started_on,
-            current_started_on_precision=(
-                DatePrecision(visit.started_on_precision)
-                if visit.started_on_precision is not None
-                else None
-            ),
-            current_ended_on=visit.ended_on,
-            current_ended_on_precision=(
-                DatePrecision(visit.ended_on_precision)
-                if visit.ended_on_precision is not None
-                else None
-            ),
-            changes=changes,
+        visit = update_country_visit_record(
+            engine=get_write_engine(session),
+            user_id=user.id,
+            visit_id=visit_id,
+            payload=payload,
         )
-    except ValueError as error:
+
+    except CountryVisitNotFound as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    except CountryDestinationNotFound as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    except InvalidCountryVisitUpdate as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(error),
         ) from error
 
-    # Only look up the country when it is being changed.
-    if "country_code" in changes:
-        country = CountryRepository(session).get_by_code(country_code)
-
-        if country is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Country not found.",
-            )
-
-        country_code = country.code
-
-    # Validate all existing city associations against the proposed final state.
-    associated_cities = CityVisitRepository(session).list_for_country_visit(
-        country_visit_id=visit.id,
-        user_id=user.id,
-    )
-
-    if associated_cities:
-        proposed_country_dates = VisitDateRange(
-            started_on=started_on,
-            started_on_precision=started_on_precision,
-            ended_on=ended_on,
-            ended_on_precision=ended_on_precision,
-        )
-
-        for city_visit, city_country_code in associated_cities:
-            city_dates = VisitDateRange(
-                started_on=city_visit.started_on,
-                started_on_precision=DatePrecision(city_visit.started_on_precision),
-                ended_on=city_visit.ended_on,
-                ended_on_precision=DatePrecision(city_visit.ended_on_precision),
-            )
-
-            try:
-                validate_city_country_association(
-                    city_country_code=city_country_code,
-                    country_visit_country_code=country_code,
-                    city_dates=city_dates,
-                    country_dates=proposed_country_dates,
-                )
-            except ValueError as error:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=str(error),
-                ) from error
-
-    updated_visit = repository.update(
-        visit=visit,
-        country_code=country_code,
-        started_on=started_on,
-        started_on_precision=started_on_precision,
-        ended_on=ended_on,
-        ended_on_precision=ended_on_precision,
-    )
-
-    return CountryVisitResponse.model_validate(updated_visit)
+    return CountryVisitResponse.model_validate(visit)
 
 
 @router.delete(
