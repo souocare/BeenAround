@@ -11,6 +11,7 @@ import 'package:beenaround/features/statistics/presentation/widgets/statistics_t
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_highlights_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_statistics_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/trip_activity_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/trip_insights_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/trip_records_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/trip_statistics_overview_section.dart';
 import 'package:flutter/material.dart';
@@ -373,6 +374,10 @@ class _TripsContent extends StatelessWidget {
         SizedBox(height: 36),
 
         TripActivitySection(),
+
+        SizedBox(height: 36),
+
+        TripInsightsSection(),
       ],
     );
   }

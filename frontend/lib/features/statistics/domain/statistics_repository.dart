@@ -11,6 +11,7 @@ import 'aviation_flight_records.dart';
 import 'aviation_flight_activity.dart';
 import 'trip_statistics_overview.dart';
 import 'trip_records.dart';
+import 'trip_insights.dart';
 
 abstract interface class StatisticsRepository {
   Future<StatisticsOverview> getOverview();
@@ -36,4 +37,6 @@ abstract interface class StatisticsRepository {
   Future<TripStatisticsOverview> getTripStatisticsOverview();
 
   Future<TripRecords> getTripRecords();
+
+  Future<TripInsights> getTripInsights();
 }
