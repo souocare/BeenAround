@@ -3,7 +3,11 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.account import AccountResponse, AccountUpdateRequest
+from app.schemas.account import (
+    AccountResponse,
+    AccountUpdateRequest,
+    PasswordChangeRequest,
+)
 from app.schemas.setup import SetupRequest
 
 
@@ -175,3 +179,105 @@ def test_setup_still_requires_display_name() -> None:
             display_name="   ",
             password="a-strong-test-password-123",
         )
+
+
+def test_password_change_accepts_valid_passwords() -> None:
+    request = PasswordChangeRequest(
+        current_password="current-password-123",
+        new_password="new-password-456",
+    )
+
+    assert request.current_password.get_secret_value() == "current-password-123"
+
+    assert request.new_password.get_secret_value() == "new-password-456"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"new_password": "new-password-123"},
+        {"current_password": "current-password-123"},
+        {
+            "current_password": "",
+            "new_password": "new-password-123",
+        },
+        {
+            "current_password": "current-password-123",
+            "new_password": "short",
+        },
+        {
+            "current_password": "current-password-123",
+            "new_password": "",
+        },
+        {
+            "current_password": "current-password-123",
+            "new_password": "a" * 1025,
+        },
+        {
+            "current_password": "a" * 1025,
+            "new_password": "new-password-123",
+        },
+    ],
+)
+def test_password_change_rejects_invalid_payload(
+    payload: dict,
+) -> None:
+    with pytest.raises(ValidationError):
+        PasswordChangeRequest.model_validate(payload)
+
+
+def test_password_change_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        PasswordChangeRequest.model_validate(
+            {
+                "current_password": "current-password-123",
+                "new_password": "new-password-456",
+                "user_id": "another-user",
+            }
+        )
+
+
+def test_password_change_preserves_whitespace() -> None:
+    request = PasswordChangeRequest(
+        current_password="  current-password-123  ",
+        new_password="  new-password-456  ",
+    )
+
+    assert request.current_password.get_secret_value() == ("  current-password-123  ")
+
+    assert request.new_password.get_secret_value() == ("  new-password-456  ")
+
+
+def test_password_change_masks_passwords_in_repr() -> None:
+    request = PasswordChangeRequest(
+        current_password="current-password-123",
+        new_password="new-password-456",
+    )
+
+    representation = repr(request)
+
+    assert "current-password-123" not in representation
+    assert "new-password-456" not in representation
+
+
+def test_password_change_does_not_modify_account_fields() -> None:
+    with pytest.raises(ValidationError):
+        PasswordChangeRequest.model_validate(
+            {
+                "current_password": "current-password-123",
+                "new_password": "new-password-456",
+                "is_admin": True,
+            }
+        )
+
+
+def test_password_change_can_parse_identical_passwords() -> None:
+    """Password reuse is checked after verifying the current credential."""
+
+    request = PasswordChangeRequest(
+        current_password="same-password-123",
+        new_password="same-password-123",
+    )
+
+    assert request.current_password.get_secret_value() == request.new_password.get_secret_value()

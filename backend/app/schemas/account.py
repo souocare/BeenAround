@@ -4,6 +4,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SecretStr,
     field_validator,
     model_validator,
 )
@@ -70,3 +71,19 @@ class AccountUpdateRequest(BaseModel):
             raise ValueError("Username cannot be null.")
 
         return self
+
+
+class PasswordChangeRequest(BaseModel):
+    """Request to change the authenticated user's password."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: SecretStr = Field(
+        min_length=1,
+        max_length=1024,
+    )
+
+    new_password: SecretStr = Field(
+        min_length=12,
+        max_length=1024,
+    )
