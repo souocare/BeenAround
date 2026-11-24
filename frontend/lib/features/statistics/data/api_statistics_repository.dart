@@ -13,6 +13,7 @@ import '../domain/statistics_timeline.dart';
 import '../domain/statistics_highlights.dart';
 import '../domain/geography_rankings.dart';
 import '../domain/aviation_flight_records.dart';
+import '../domain/aviation_flight_activity.dart';
 
 /// Authenticated REST implementation of StatisticsRepository.
 class ApiStatisticsRepository implements StatisticsRepository {
@@ -190,6 +191,27 @@ class ApiStatisticsRepository implements StatisticsRepository {
       }
 
       return AviationFlightRecords.fromJson(data);
+    } on DioException catch (error) {
+      throw ApiErrorMapper.fromDioException(error);
+    }
+  }
+
+  @override
+  Future<AviationFlightActivity> getAviationFlightActivity() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        'statistics/aviation/activity',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing Aviation Flight Activity response.',
+        );
+      }
+
+      return AviationFlightActivity.fromJson(data);
     } on DioException catch (error) {
       throw ApiErrorMapper.fromDioException(error);
     }

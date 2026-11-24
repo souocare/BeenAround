@@ -1,3 +1,4 @@
+import 'package:beenaround/features/statistics/presentation/widgets/aviation_flight_activity_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/aviation_flight_records_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/aviation_overview_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/aviation_rankings_section.dart';
@@ -333,6 +334,10 @@ class _AviationContent extends StatelessWidget {
             const SizedBox(height: 36),
 
             const AviationFlightRecordsSection(),
+
+            const SizedBox(height: 36),
+
+            const AviationFlightActivitySection(),
           ],
         );
       },
