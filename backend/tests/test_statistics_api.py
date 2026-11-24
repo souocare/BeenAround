@@ -4017,3 +4017,548 @@ def test_aviation_activity_matches_timeline_across_multiple_years(
     assert {
         year: flights for year, flights in timeline_flights.items() if flights > 0
     } == aviation_flights
+
+
+def test_trip_statistics_overview_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 401
+
+
+def test_trip_statistics_overview_without_trips(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "total_trips": 0,
+        "dated_trips": 0,
+        "countries_across_trips": 0,
+        "trips_with_flights": 0,
+    }
+
+
+def test_trip_statistics_overview_supports_mobile_authentication(
+    statistics_client: TestClient,
+) -> None:
+    headers = login_mobile(statistics_client)
+
+    response = statistics_client.get(
+        "/api/v1/statistics/trips/overview",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["total_trips"] == 0
+
+
+def test_trip_statistics_overview_counts_dated_trips(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=user_id,
+                    name="Trip without dates",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Trip with year precision",
+                    started_on=date(2025, 1, 1),
+                    started_on_precision="year",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Trip with exact dates",
+                    started_on=date(2026, 6, 10),
+                    started_on_precision="day",
+                    ended_on=date(2026, 6, 20),
+                    ended_on_precision="day",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Trip with end date only",
+                    ended_on=date(2024, 9, 30),
+                    ended_on_precision="day",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "total_trips": 4,
+        "dated_trips": 3,
+        "countries_across_trips": 0,
+        "trips_with_flights": 0,
+    }
+
+
+def test_trip_statistics_overview_deduplicates_countries(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Portugal Trip",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        country_visits = session.scalars(
+            select(CountryVisit)
+            .where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+            .order_by(CountryVisit.started_on)
+        ).all()
+
+        assert len(country_visits) == 2
+
+        city_visit = session.scalar(
+            select(CityVisit)
+            .join(
+                City,
+                City.id == CityVisit.city_id,
+            )
+            .where(
+                CityVisit.user_id == user_id,
+                City.country_code == "PT",
+            )
+        )
+
+        assert city_visit is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=country_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=country_visits[1].id,
+                ),
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=city_visit.id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["countries_across_trips"] == 1
+
+
+def test_trip_statistics_overview_counts_trips_with_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Trip with flights",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        flown_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+        )
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert flown_flight is not None
+        assert planned_flight is not None
+
+        session.add_all(
+            [
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flown_flight.id,
+                ),
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=planned_flight.id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["trips_with_flights"] == 1
+
+
+def test_trip_statistics_overview_isolated_between_users(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=first_user_id,
+                    name="First user's Trip",
+                ),
+                Trip(
+                    user_id=second_user_id,
+                    name="Second user's Trip 1",
+                ),
+                Trip(
+                    user_id=second_user_id,
+                    name="Second user's Trip 2",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    first_headers = login_mobile(
+        statistics_client,
+        username="goncalo",
+    )
+
+    second_headers = login_mobile(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    first_response = statistics_client.get(
+        "/api/v1/statistics/trips/overview",
+        headers=first_headers,
+    )
+
+    second_response = statistics_client.get(
+        "/api/v1/statistics/trips/overview",
+        headers=second_headers,
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    first_payload = first_response.json()
+    second_payload = second_response.json()
+
+    assert first_payload == {
+        "total_trips": 1,
+        "dated_trips": 0,
+        "countries_across_trips": 0,
+        "trips_with_flights": 0,
+    }
+
+    assert second_payload == {
+        "total_trips": 2,
+        "dated_trips": 0,
+        "countries_across_trips": 0,
+        "trips_with_flights": 0,
+    }
+
+
+def test_trip_statistics_overview_excludes_unassociated_records(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    # The fixture contains visits and flights that have not
+    # been associated with Trips.
+    assert payload["countries_across_trips"] == 0
+    assert payload["trips_with_flights"] == 0
+
+
+def test_trip_statistics_overview_deduplicates_countries_across_trips(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trips = [
+            Trip(
+                user_id=user_id,
+                name="Portugal 2024",
+            ),
+            Trip(
+                user_id=user_id,
+                name="Portugal 2025",
+            ),
+        ]
+
+        session.add_all(trips)
+        session.flush()
+
+        country_visits = session.scalars(
+            select(CountryVisit)
+            .where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+            .order_by(CountryVisit.started_on)
+        ).all()
+
+        assert len(country_visits) == 2
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=trips[0].id,
+                    country_visit_id=country_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=trips[1].id,
+                    country_visit_id=country_visits[1].id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/overview")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "total_trips": 4,
+        "dated_trips": 0,
+        "countries_across_trips": 1,
+        "trips_with_flights": 0,
+    }
+
+
+def test_trip_statistics_overview_isolates_associated_records(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        first_trip = Trip(
+            user_id=first_user_id,
+            name="Portugal Trip",
+        )
+
+        second_trip = Trip(
+            user_id=second_user_id,
+            name="Brazil Trip",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        first_country_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == first_user_id,
+                CountryVisit.country_code == "PT",
+            )
+        )
+
+        second_country_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == second_user_id,
+                CountryVisit.country_code == "BR",
+            )
+        )
+
+        first_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == first_user_id,
+                Flight.status == "flown",
+            )
+        )
+
+        second_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == second_user_id,
+                Flight.status == "flown",
+            )
+        )
+
+        assert first_country_visit is not None
+        assert second_country_visit is not None
+        assert first_flight is not None
+        assert second_flight is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=first_country_visit.id,
+                ),
+                TripCountryVisit(
+                    trip_id=second_trip.id,
+                    country_visit_id=second_country_visit.id,
+                ),
+                TripFlight(
+                    trip_id=first_trip.id,
+                    flight_id=first_flight.id,
+                ),
+                TripFlight(
+                    trip_id=second_trip.id,
+                    flight_id=second_flight.id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    first_headers = login_mobile(
+        statistics_client,
+        username="goncalo",
+    )
+
+    second_headers = login_mobile(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    first_response = statistics_client.get(
+        "/api/v1/statistics/trips/overview",
+        headers=first_headers,
+    )
+
+    second_response = statistics_client.get(
+        "/api/v1/statistics/trips/overview",
+        headers=second_headers,
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    assert first_response.json() == {
+        "total_trips": 3,
+        "dated_trips": 0,
+        "countries_across_trips": 1,
+        "trips_with_flights": 1,
+    }
+
+    assert second_response.json() == {
+        "total_trips": 2,
+        "dated_trips": 0,
+        "countries_across_trips": 1,
+        "trips_with_flights": 1,
+    }

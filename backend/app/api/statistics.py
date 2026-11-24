@@ -59,6 +59,13 @@ from app.schemas.statistics_aviation_activity import (
 from app.services.statistics_aviation_activity import (
     get_aviation_activity,
 )
+from app.schemas.statistics_trip_overview import (
+    TripStatisticsOverviewResponse,
+)
+
+from app.services.statistics_trip_overview import (
+    get_trip_statistics_overview,
+)
 
 router = APIRouter(
     prefix="/statistics",
@@ -237,6 +244,22 @@ def get_my_aviation_activity(
     """Return annual completed-flight activity for the user."""
 
     return get_aviation_activity(
+        session=session,
+        user_id=user.id,
+    )
+
+
+@router.get(
+    "/trips/overview",
+    response_model=TripStatisticsOverviewResponse,
+)
+def get_my_trip_statistics_overview(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+) -> TripStatisticsOverviewResponse:
+    """Return organization statistics for the user's Trips."""
+
+    return get_trip_statistics_overview(
         session=session,
         user_id=user.id,
     )
