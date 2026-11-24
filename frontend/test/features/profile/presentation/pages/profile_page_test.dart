@@ -2,6 +2,8 @@ import 'package:beenaround/app/theme/theme_cubit.dart';
 import 'package:beenaround/app/theme/theme_preference_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/profile/presentation/pages/profile_page.dart';
+import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
+import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +11,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+class FakeProfilePageStatisticsRepository extends Fake
+    implements StatisticsRepository {
+  @override
+  Future<StatisticsOverview> getOverview() async {
+    return const StatisticsOverview(
+      exploration: StatisticsExploration(
+        world: GeographicCoverage(explored: 3, total: 249, percentage: 1.2),
+        continents: [],
+      ),
+      summary: StatisticsOverviewSummary(
+        countries: 3,
+        cities: 8,
+        continents: 2,
+        flights: 5,
+        trips: 2,
+        distanceKm: 12000,
+        flightsWithDistance: 5,
+      ),
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,18 +56,21 @@ void main() {
     addTearDown(themeCubit.close);
 
     await tester.pumpWidget(
-      BlocProvider.value(
-        value: themeCubit,
-        child: MaterialApp(
-          home: Scaffold(
-            body: ProfilePage(
-              user: AuthenticatedUser(
-                id: 'user-id',
-                username: 'goncalo',
-                displayName: 'Gonçalo',
-                isAdmin: isAdmin,
+      RepositoryProvider<StatisticsRepository>(
+        create: (_) => FakeProfilePageStatisticsRepository(),
+        child: BlocProvider.value(
+          value: themeCubit,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ProfilePage(
+                user: AuthenticatedUser(
+                  id: 'user-id',
+                  username: 'goncalo',
+                  displayName: 'Gonçalo',
+                  isAdmin: isAdmin,
+                ),
+                onLogout: onLogout ?? () async {},
               ),
-              onLogout: onLogout ?? () async {},
             ),
           ),
         ),
@@ -87,15 +114,26 @@ void main() {
   testWidgets('preserves theme selection', (tester) async {
     final themeCubit = await pumpProfile(tester, isAdmin: false);
 
-    await tester.ensureVisible(find.text('Light'));
-    await tester.pumpAndSettle();
+    final lightOption = find.text('Light');
 
-    await tester.tap(find.text('Light'));
-    await tester.pumpAndSettle();
+    // Move the page directly, without an animated scroll.
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -500),
+    );
+
+    await tester.pump();
+
+    // Confirm the option is inside the visible viewport.
+    final rect = tester.getRect(lightOption);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(600));
+
+    await tester.tap(lightOption);
+    await tester.pump();
 
     expect(themeCubit.state, ThemeMode.light);
   });
-
   testWidgets('preserves logout callback', (tester) async {
     var loggedOut = false;
 
@@ -114,5 +152,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(loggedOut, isTrue);
+  });
+  testWidgets('displays travel statistics from repository', (tester) async {
+    await pumpProfile(tester, isAdmin: false);
+
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('3 Countries'), findsOneWidget);
+    expect(find.textContaining('8 Cities'), findsOneWidget);
+    expect(find.textContaining('2 Trips'), findsOneWidget);
   });
 }

@@ -35,11 +35,7 @@ class ProfileSettingsTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              Icon(
-                icon,
-                size: 22,
-                color: enabled ? iconColor : colors.onSurfaceVariant,
-              ),
+              Icon(icon, size: 22, color: foregroundColor),
 
               const SizedBox(width: 16),
 
