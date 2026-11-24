@@ -22,7 +22,7 @@ def create_city_with_country_visit(
     city: City,
     payload: CityVisitCreate,
 ) -> CityVisit:
-    """Create a country visit and its city visit in one transaction."""
+    """Create associated country and city visits in the caller's transaction."""
 
     country_data = payload.new_country_visit
 
@@ -49,33 +49,27 @@ def create_city_with_country_visit(
     country_repository = CountryVisitRepository(session)
     city_repository = CityVisitRepository(session)
 
-    try:
-        country_visit = country_repository.create(
-            user_id=user_id,
-            country_code=city.country_code,
-            started_on=country_data.started_on,
-            started_on_precision=country_data.started_on_precision,
-            ended_on=country_data.ended_on,
-            ended_on_precision=country_data.ended_on_precision,
-            commit=False,
-        )
+    country_visit = country_repository.create(
+        user_id=user_id,
+        country_code=city.country_code,
+        started_on=country_data.started_on,
+        started_on_precision=country_data.started_on_precision,
+        ended_on=country_data.ended_on,
+        ended_on_precision=country_data.ended_on_precision,
+        commit=False,
+    )
 
-        city_visit = city_repository.create(
-            user_id=user_id,
-            city_id=city.id,
-            country_visit_id=country_visit.id,
-            started_on=payload.started_on,
-            started_on_precision=payload.started_on_precision,
-            ended_on=payload.ended_on,
-            ended_on_precision=payload.ended_on_precision,
-            commit=False,
-        )
+    city_visit = city_repository.create(
+        user_id=user_id,
+        city_id=city.id,
+        country_visit_id=country_visit.id,
+        started_on=payload.started_on,
+        started_on_precision=payload.started_on_precision,
+        ended_on=payload.ended_on,
+        ended_on_precision=payload.ended_on_precision,
+        commit=False,
+    )
 
-        session.commit()
-        session.refresh(city_visit)
+    session.refresh(city_visit)
 
-        return city_visit
-
-    except Exception:
-        session.rollback()
-        raise
+    return city_visit

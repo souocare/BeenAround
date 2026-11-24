@@ -65,7 +65,7 @@ def apply_confirmed_country_date_expansion(
     confirmation: CountryDateExpansionConfirmation,
     existing_city_visit: CityVisit | None = None,
 ) -> CityVisit:
-    """Apply the exact confirmed expansion and save the city atomically."""
+    """Apply the confirmed expansion within the caller's transaction."""
 
     if country_visit.user_id != user_id:
         raise CountryVisitExpansionConflict(
@@ -89,6 +89,7 @@ def apply_confirmed_country_date_expansion(
             proposed=proposal,
             confirmed=confirmed,
         )
+
     except ValueError as error:
         raise CountryVisitExpansionConflict(str(error)) from error
 
@@ -97,53 +98,48 @@ def apply_confirmed_country_date_expansion(
     country_repository = CountryVisitRepository(session)
     city_repository = CityVisitRepository(session)
 
-    try:
-        updated = country_repository.update_dates_if_unchanged(
-            visit_id=country_visit.id,
-            user_id=user_id,
-            expected=expected,
-            proposed=proposal.date_range,
+    updated = country_repository.update_dates_if_unchanged(
+        visit_id=country_visit.id,
+        user_id=user_id,
+        expected=expected,
+        proposed=proposal.date_range,
+    )
+
+    if not updated:
+        raise CountryVisitExpansionConflict(
+            "Country visit dates changed before confirmation was applied."
         )
 
-        if not updated:
+    if existing_city_visit is None:
+        city_visit = city_repository.create(
+            user_id=user_id,
+            city_id=city.id,
+            country_visit_id=country_visit.id,
+            started_on=city_dates.started_on,
+            started_on_precision=city_dates.started_on_precision,
+            ended_on=city_dates.ended_on,
+            ended_on_precision=city_dates.ended_on_precision,
+            commit=False,
+        )
+
+    else:
+        if existing_city_visit.user_id != user_id:
             raise CountryVisitExpansionConflict(
-                "Country visit dates changed before confirmation was applied."
+                "City visit does not belong to the authenticated user."
             )
 
-        if existing_city_visit is None:
-            city_visit = city_repository.create(
-                user_id=user_id,
-                city_id=city.id,
-                country_visit_id=country_visit.id,
-                started_on=city_dates.started_on,
-                started_on_precision=city_dates.started_on_precision,
-                ended_on=city_dates.ended_on,
-                ended_on_precision=city_dates.ended_on_precision,
-                commit=False,
-            )
-        else:
-            if existing_city_visit.user_id != user_id:
-                raise CountryVisitExpansionConflict(
-                    "City visit does not belong to the authenticated user."
-                )
+        city_visit = city_repository.update(
+            visit=existing_city_visit,
+            city_id=city.id,
+            country_visit_id=country_visit.id,
+            started_on=city_dates.started_on,
+            started_on_precision=city_dates.started_on_precision,
+            ended_on=city_dates.ended_on,
+            ended_on_precision=city_dates.ended_on_precision,
+            commit=False,
+        )
 
-            city_visit = city_repository.update(
-                visit=existing_city_visit,
-                city_id=city.id,
-                country_visit_id=country_visit.id,
-                started_on=city_dates.started_on,
-                started_on_precision=city_dates.started_on_precision,
-                ended_on=city_dates.ended_on,
-                ended_on_precision=city_dates.ended_on_precision,
-                commit=False,
-            )
+    session.flush()
+    session.refresh(city_visit)
 
-        session.commit()
-        session.expire_all()
-        session.refresh(city_visit)
-
-        return city_visit
-
-    except Exception:
-        session.rollback()
-        raise
+    return city_visit

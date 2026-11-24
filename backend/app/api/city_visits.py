@@ -35,6 +35,10 @@ from app.services.country_visit_date_expansion import (
     CountryVisitExpansionConflict,
     apply_confirmed_country_date_expansion,
 )
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.db.write_transactions import sqlite_write_session
 
 router = APIRouter(
     prefix="/city-visits",
@@ -210,8 +214,23 @@ def create_city_visit(
     user: CurrentApiUser,
     session: DatabaseSession,
 ) -> CityVisitResponse:
-    """Register a city visit with an optional explicit country association."""
+    """Create a city visit inside one SQLite write transaction."""
 
+    with sqlite_write_session(get_write_engine(session)) as write_session:
+        return _create_city_visit_in_transaction(
+            payload=payload,
+            user_id=user.id,
+            session=write_session,
+        )
+
+
+def _create_city_visit_in_transaction(
+    *,
+    payload: CityVisitCreate,
+    user_id: UUID,
+    session: Session,
+) -> CityVisitResponse:
+    """Validate and persist a city visit in the caller's transaction."""
     repository = CityVisitRepository(session)
 
     city = repository.get_city(payload.city_id)
@@ -229,7 +248,7 @@ def create_city_visit(
         try:
             visit = create_city_with_country_visit(
                 session=session,
-                user_id=user.id,
+                user_id=user_id,
                 city=city,
                 payload=payload,
             )
@@ -245,7 +264,7 @@ def create_city_visit(
     if payload.country_visit_id is not None:
         country_visit = CountryVisitRepository(session).get_for_user(
             visit_id=payload.country_visit_id,
-            user_id=user.id,
+            user_id=user_id,
         )
 
         if country_visit is None:
@@ -273,7 +292,7 @@ def create_city_visit(
             try:
                 visit = apply_confirmed_country_date_expansion(
                     session=session,
-                    user_id=user.id,
+                    user_id=user_id,
                     country_visit=country_visit,
                     city=city,
                     city_dates=city_dates,
@@ -301,13 +320,14 @@ def create_city_visit(
     # Option 3: Create a standalone city visit.
     # Also handles an existing association with compatible dates.
     visit = repository.create(
-        user_id=user.id,
+        user_id=user_id,
         city_id=city.id,
         country_visit_id=payload.country_visit_id,
         started_on=payload.started_on,
         started_on_precision=payload.started_on_precision,
         ended_on=payload.ended_on,
         ended_on_precision=payload.ended_on_precision,
+        commit=False,
     )
 
     return serialize_visit_with_city(visit, city, country)
@@ -323,13 +343,30 @@ def update_city_visit(
     user: CurrentApiUser,
     session: DatabaseSession,
 ) -> CityVisitResponse:
-    """Update a city visit and validate its final country association."""
+    """Update a city visit inside one SQLite write transaction."""
 
+    with sqlite_write_session(get_write_engine(session)) as write_session:
+        return _update_city_visit_in_transaction(
+            visit_id=visit_id,
+            payload=payload,
+            user_id=user.id,
+            session=write_session,
+        )
+
+
+def _update_city_visit_in_transaction(
+    *,
+    visit_id: UUID,
+    payload: CityVisitUpdate,
+    user_id: UUID,
+    session: Session,
+) -> CityVisitResponse:
+    """Validate and persist a city visit in the caller's transaction."""
     repository = CityVisitRepository(session)
 
     visit = repository.get_for_user(
         visit_id=visit_id,
-        user_id=user.id,
+        user_id=user_id,
     )
 
     if visit is None:
@@ -405,7 +442,7 @@ def update_city_visit(
     if country_visit_id is not None:
         country_visit = CountryVisitRepository(session).get_for_user(
             visit_id=country_visit_id,
-            user_id=user.id,
+            user_id=user_id,
         )
 
         if country_visit is None:
@@ -426,7 +463,7 @@ def update_city_visit(
             try:
                 updated = apply_confirmed_country_date_expansion(
                     session=session,
-                    user_id=user.id,
+                    user_id=user_id,
                     country_visit=country_visit,
                     city=city,
                     city_dates=city_dates,
@@ -461,6 +498,7 @@ def update_city_visit(
         started_on_precision=started_on_precision,
         ended_on=ended_on,
         ended_on_precision=ended_on_precision,
+        commit=False,
     )
 
     return serialize_visit_with_city(updated, city, country)
@@ -489,3 +527,14 @@ def delete_city_visit(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="City visit not found.",
         )
+
+
+def get_write_engine(session: Session) -> Engine:
+    """Resolve the engine used by City Visit write transactions."""
+
+    bind = session.get_bind()
+
+    if not isinstance(bind, Engine):
+        raise RuntimeError("City visit write operations require an engine-bound session.")
+
+    return bind
