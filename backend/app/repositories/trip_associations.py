@@ -42,8 +42,9 @@ class TripAssociationRepository:
         self,
         *,
         trip_id: UUID,
+        user_id: UUID,
     ) -> list[CountryVisit]:
-        """Return country visits associated with a Trip."""
+        """Return only owned country visits associated with a Trip."""
 
         statement = (
             select(CountryVisit)
@@ -53,6 +54,7 @@ class TripAssociationRepository:
             )
             .where(
                 TripCountryVisit.trip_id == trip_id,
+                CountryVisit.user_id == user_id,
             )
             .order_by(
                 CountryVisit.created_at.desc(),
@@ -118,6 +120,7 @@ class TripAssociationRepository:
         self,
         *,
         trip_id: UUID,
+        user_id: UUID,
     ) -> list[CityVisitAssociationRow]:
         """Return associated city visits with catalog details."""
 
@@ -142,6 +145,7 @@ class TripAssociationRepository:
             )
             .where(
                 TripCityVisit.trip_id == trip_id,
+                CityVisit.user_id == user_id,
             )
             .order_by(
                 CityVisit.created_at.desc(),
@@ -207,8 +211,8 @@ class TripAssociationRepository:
 
         return result.rowcount == 1
 
-
         # ---------------------------------------------------------
+
     # Flights
     # ---------------------------------------------------------
 
@@ -216,8 +220,9 @@ class TripAssociationRepository:
         self,
         *,
         trip_id: UUID,
+        user_id: UUID,
     ) -> list[Flight]:
-        """Return independent flights associated with a Trip."""
+        """Return only owned flights associated with a Trip."""
 
         statement = (
             select(Flight)
@@ -227,6 +232,7 @@ class TripAssociationRepository:
             )
             .where(
                 TripFlight.trip_id == trip_id,
+                Flight.user_id == user_id,
             )
             .order_by(
                 Flight.departure_on.asc(),

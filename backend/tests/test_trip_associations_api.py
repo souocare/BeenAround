@@ -2016,3 +2016,115 @@ def test_web_user_can_manage_trip_flights(
     )
 
     assert removed.status_code == 204
+
+
+def test_trip_association_lists_exclude_cross_user_records(
+    associations_client,
+) -> None:
+    """Never expose another user's records through invalid associations."""
+
+    client, engine, ids = associations_client
+
+    own_trip_id = UUID(ids["own_trip"])
+
+    # ---------------------------------------------------------
+    # 1. Insert deliberately inconsistent associations
+    # ---------------------------------------------------------
+
+    with Session(engine) as session:
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=own_trip_id,
+                    country_visit_id=UUID(ids["other_country_visit"]),
+                ),
+                TripCityVisit(
+                    trip_id=own_trip_id,
+                    city_visit_id=UUID(ids["other_city_visit"]),
+                ),
+                TripFlight(
+                    trip_id=own_trip_id,
+                    flight_id=UUID(ids["other_flight"]),
+                ),
+            ]
+        )
+
+        session.commit()
+
+    # ---------------------------------------------------------
+    # 2. Authenticate as the Trip owner
+    # ---------------------------------------------------------
+
+    login_web(client)
+
+    # ---------------------------------------------------------
+    # 3. Request associated country visits
+    # ---------------------------------------------------------
+
+    country_response = client.get(country_url(ids["own_trip"]))
+
+    assert country_response.status_code == 200
+
+    assert country_response.json() == {
+        "items": [],
+        "total": 0,
+    }
+
+    # ---------------------------------------------------------
+    # 4. Request associated city visits
+    # ---------------------------------------------------------
+
+    city_response = client.get(city_url(ids["own_trip"]))
+
+    assert city_response.status_code == 200
+
+    assert city_response.json() == {
+        "items": [],
+        "total": 0,
+    }
+
+    # ---------------------------------------------------------
+    # 5. Request associated flights
+    # ---------------------------------------------------------
+
+    flight_response = client.get(flight_url(ids["own_trip"]))
+
+    assert flight_response.status_code == 200
+
+    assert flight_response.json() == {
+        "items": [],
+        "total": 0,
+    }
+
+    # ---------------------------------------------------------
+    # 6. Confirm invalid links were not silently removed
+    # ---------------------------------------------------------
+
+    with Session(engine) as session:
+        country_link = session.get(
+            TripCountryVisit,
+            (
+                own_trip_id,
+                UUID(ids["other_country_visit"]),
+            ),
+        )
+
+        city_link = session.get(
+            TripCityVisit,
+            (
+                own_trip_id,
+                UUID(ids["other_city_visit"]),
+            ),
+        )
+
+        flight_link = session.get(
+            TripFlight,
+            (
+                own_trip_id,
+                UUID(ids["other_flight"]),
+            ),
+        )
+
+        assert country_link is not None
+        assert city_link is not None
+        assert flight_link is not None

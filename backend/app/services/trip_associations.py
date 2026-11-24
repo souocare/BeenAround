@@ -119,6 +119,7 @@ def list_trip_country_visits(
 
     return repository.list_country_visits(
         trip_id=trip_id,
+        user_id=user_id,
     )
 
 
@@ -232,6 +233,7 @@ def list_trip_city_visits(
 
     return repository.list_city_visits(
         trip_id=trip_id,
+        user_id=user_id,
     )
 
 
@@ -323,6 +325,7 @@ def list_trip_flights(
 
     return repository.list_flights(
         trip_id=trip_id,
+        user_id=user_id,
     )
 
 

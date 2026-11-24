@@ -175,9 +175,13 @@ def test_can_associate_existing_flight(
 
     assert created is True
     assert association_count(session) == 1
+    trip_a = session.get(Trip, records["trip_a"])
+
+    assert trip_a is not None
 
     flights = repository.list_flights(
         trip_id=records["trip_a"],
+        user_id=trip_a.user_id,
     )
 
     assert [flight.id for flight in flights] == [
@@ -258,8 +262,13 @@ def test_trip_can_contain_multiple_flights_in_date_order(
 
     session.commit()
 
+    trip_a = session.get(Trip, records["trip_a"])
+
+    assert trip_a is not None
+
     flights = repository.list_flights(
-        trip_id=records["trip_a"],
+        trip_id=trip_a.id,
+        user_id=trip_a.user_id,
     )
 
     assert [flight.id for flight in flights] == [
