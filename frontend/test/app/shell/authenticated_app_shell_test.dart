@@ -446,7 +446,54 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('APPEARANCE'), findsOneWidget);
+  }
+
+  Future<void> bringProfileControlIntoView(
+    WidgetTester tester,
+    Finder target,
+  ) async {
+    final scrollView = find.byType(SingleChildScrollView);
+
+    expect(scrollView, findsOneWidget);
+    expect(target, findsOneWidget);
+
+    const maxAttempts = 12;
+    const margin = 12.0;
+
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      final viewport = tester.getRect(scrollView);
+      final targetRect = tester.getRect(target);
+
+      final isVisible =
+          targetRect.top >= viewport.top + margin &&
+          targetRect.bottom <= viewport.bottom - margin;
+
+      if (isVisible) {
+        return;
+      }
+
+      final scrollDown = targetRect.bottom > viewport.bottom - margin;
+
+      await tester.drag(scrollView, Offset(0, scrollDown ? -450 : 450));
+
+      await tester.pump();
+    }
+
+    final viewport = tester.getRect(scrollView);
+    final targetRect = tester.getRect(target);
+
+    expect(
+      targetRect.top,
+      greaterThanOrEqualTo(viewport.top),
+      reason: 'Profile control is above the visible viewport.',
+    );
+
+    expect(
+      targetRect.bottom,
+      lessThanOrEqualTo(viewport.bottom),
+      reason: 'Profile control is below the visible viewport.',
+    );
   }
 
   tearDown(() {
@@ -633,7 +680,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Sign Out'));
+      final signOutButton = find.text('Sign Out');
+
+      await bringProfileControlIntoView(tester, signOutButton);
+
+      await tester.tap(signOutButton);
       await tester.pumpAndSettle();
 
       expect(logoutCalls, 1);
@@ -731,6 +782,8 @@ void main() {
       await pumpShell(tester);
       await openProfile(tester);
 
+      await bringProfileControlIntoView(tester, find.text('Light'));
+
       await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
 
@@ -745,6 +798,8 @@ void main() {
     testWidgets('Profile allows selecting System Mode', (tester) async {
       await pumpShell(tester);
       await openProfile(tester);
+
+      await bringProfileControlIntoView(tester, find.text('System'));
 
       await tester.tap(find.text('System'));
       await tester.pumpAndSettle();
@@ -763,15 +818,21 @@ void main() {
       await pumpShell(tester);
       await openProfile(tester);
 
+      await bringProfileControlIntoView(tester, find.text('Light'));
+
       await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
 
       expect(themeCubit.state, ThemeMode.light);
 
+      await bringProfileControlIntoView(tester, find.text('System'));
+
       await tester.tap(find.text('System'));
       await tester.pumpAndSettle();
 
       expect(themeCubit.state, ThemeMode.system);
+
+      await bringProfileControlIntoView(tester, find.text('Dark'));
 
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
@@ -789,7 +850,7 @@ void main() {
     ) async {
       await pumpShell(tester);
       await openProfile(tester);
-
+      await bringProfileControlIntoView(tester, find.text('Light'));
       await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
 
@@ -813,14 +874,14 @@ void main() {
       await pumpShell(tester);
       await openProfile(tester);
 
-      final profileContext = tester.element(find.text('Appearance'));
+      final profileContext = tester.element(find.text('APPEARANCE'));
 
       expect(Theme.of(profileContext).brightness, Brightness.dark);
-
+      await bringProfileControlIntoView(tester, find.text('Light'));
       await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
 
-      final updatedContext = tester.element(find.text('Appearance'));
+      final updatedContext = tester.element(find.text('APPEARANCE'));
 
       expect(Theme.of(updatedContext).brightness, Brightness.light);
 
