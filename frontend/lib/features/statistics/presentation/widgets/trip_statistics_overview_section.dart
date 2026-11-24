@@ -174,7 +174,7 @@ class _TripStatisticsGrid extends StatelessWidget {
       builder: (context, constraints) {
         const spacing = 12.0;
 
-        final columns = constraints.maxWidth < 420 ? 1 : 2;
+        final columns = constraints.maxWidth < 320 ? 1 : 2;
 
         final cardWidth =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;

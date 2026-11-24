@@ -19,7 +19,7 @@ class TripStatisticsMetricCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(24),
@@ -38,7 +38,7 @@ class TripStatisticsMetricCard extends StatelessWidget {
             child: Icon(icon, size: 23, color: colors.onPrimaryContainer),
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
           Text(
             '$value',
