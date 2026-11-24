@@ -72,13 +72,7 @@ def get_most_countries_trip(
     session: Session,
     user_id: UUID,
 ) -> TripAssociationRecord | None:
-    """Find the user's Trip with the most distinct visited countries.
-
-    Countries come only from explicitly associated country and
-    city visits.
-
-    Airport locations, residences and wishlists do not count.
-    """
+    """Find the Trip with the most distinct associated countries."""
 
     trips = session.scalars(
         select(Trip).where(
@@ -89,11 +83,65 @@ def get_most_countries_trip(
     if not trips:
         return None
 
-    countries_by_trip: dict[UUID, set[str]] = defaultdict(set)
+    countries_by_trip = get_trip_country_codes_by_trip(
+        session=session,
+        user_id=user_id,
+    )
 
-    # ---------------------------------------------------------
-    # 1. Countries from explicitly associated country visits
-    # ---------------------------------------------------------
+    counts_by_trip = {
+        trip_id: len(country_codes) for trip_id, country_codes in countries_by_trip.items()
+    }
+
+    return _select_winning_trip(
+        trips=trips,
+        counts_by_trip=counts_by_trip,
+    )
+
+
+def get_most_flown_flights_trip(
+    *,
+    session: Session,
+    user_id: UUID,
+) -> TripAssociationRecord | None:
+    """Find the Trip with the most associated completed flights."""
+
+    trips = session.scalars(
+        select(Trip).where(
+            Trip.user_id == user_id,
+        )
+    ).all()
+
+    if not trips:
+        return None
+
+    flights_by_trip = get_trip_flight_ids_by_trip(
+        session=session,
+        user_id=user_id,
+        flown_only=True,
+    )
+
+    counts_by_trip = {trip_id: len(flight_ids) for trip_id, flight_ids in flights_by_trip.items()}
+
+    return _select_winning_trip(
+        trips=trips,
+        counts_by_trip=counts_by_trip,
+    )
+
+
+def get_trip_country_codes_by_trip(
+    *,
+    session: Session,
+    user_id: UUID,
+) -> dict[UUID, set[str]]:
+    """Return distinct country codes explicitly associated with each Trip.
+
+    Country visits and city visits both contribute.
+
+    Only associations between a user-owned Trip and a
+    user-owned visit are considered.
+    """
+
+    countries_by_trip: dict[UUID, set[str]] = defaultdict(set)
 
     country_rows = session.execute(
         select(
@@ -117,10 +165,6 @@ def get_most_countries_trip(
 
     for trip_id, country_code in country_rows:
         countries_by_trip[trip_id].add(country_code)
-
-    # ---------------------------------------------------------
-    # 2. Countries from explicitly associated city visits
-    # ---------------------------------------------------------
 
     city_rows = session.execute(
         select(
@@ -149,40 +193,23 @@ def get_most_countries_trip(
     for trip_id, country_code in city_rows:
         countries_by_trip[trip_id].add(country_code)
 
-    # ---------------------------------------------------------
-    # 3. Count distinct countries per Trip
-    # ---------------------------------------------------------
-
-    counts_by_trip = {
-        trip_id: len(country_codes) for trip_id, country_codes in countries_by_trip.items()
-    }
-
-    return _select_winning_trip(
-        trips=trips,
-        counts_by_trip=counts_by_trip,
-    )
+    return dict(countries_by_trip)
 
 
-def get_most_flown_flights_trip(
+def get_trip_flight_ids_by_trip(
     *,
     session: Session,
     user_id: UUID,
-) -> TripAssociationRecord | None:
-    """Find the Trip with the most explicitly associated flown flights.
+    flown_only: bool = False,
+) -> dict[UUID, set[UUID]]:
+    """Return distinct explicitly associated flight IDs per Trip.
 
-    Planned flights do not contribute.
+    When flown_only is True, include completed flights only.
+
+    Both the Trip and Flight must belong to the requested user.
     """
 
-    trips = session.scalars(
-        select(Trip).where(
-            Trip.user_id == user_id,
-        )
-    ).all()
-
-    if not trips:
-        return None
-
-    flight_rows = session.execute(
+    statement = (
         select(
             TripFlight.trip_id,
             TripFlight.flight_id,
@@ -199,18 +226,19 @@ def get_most_flown_flights_trip(
         .where(
             Trip.user_id == user_id,
             Flight.user_id == user_id,
+        )
+    )
+
+    if flown_only:
+        statement = statement.where(
             Flight.status == "flown",
         )
-    ).all()
+
+    rows = session.execute(statement).all()
 
     flights_by_trip: dict[UUID, set[UUID]] = defaultdict(set)
 
-    for trip_id, flight_id in flight_rows:
+    for trip_id, flight_id in rows:
         flights_by_trip[trip_id].add(flight_id)
 
-    counts_by_trip = {trip_id: len(flight_ids) for trip_id, flight_ids in flights_by_trip.items()}
-
-    return _select_winning_trip(
-        trips=trips,
-        counts_by_trip=counts_by_trip,
-    )
+    return dict(flights_by_trip)

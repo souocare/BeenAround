@@ -49,7 +49,10 @@ from app.services.statistics_trip_association_records import (
     get_most_countries_trip,
     get_most_flown_flights_trip,
 )
-
+from app.services.statistics_trip_association_records import (
+    get_trip_country_codes_by_trip,
+    get_trip_flight_ids_by_trip,
+)
 
 TEST_PASSWORD = "correct-password-123"
 
@@ -5958,3 +5961,166 @@ def test_trip_records_preserve_partial_start_dates(
 
     assert payload["longest_trip"] is None
     assert payload["shortest_trip"] is None
+
+
+def test_trip_insights_shared_country_aggregation(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        first_trip = Trip(
+            user_id=user_id,
+            name="Portugal Trip",
+        )
+
+        second_trip = Trip(
+            user_id=user_id,
+            name="Spain Trip",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        portugal_visits = session.scalars(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+        ).all()
+
+        spain_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "ES",
+            )
+        )
+
+        lisbon_visit = session.scalar(
+            select(CityVisit).where(
+                CityVisit.user_id == user_id,
+                CityVisit.city_id == 2267057,
+            )
+        )
+
+        assert len(portugal_visits) == 2
+        assert spain_visit is not None
+        assert lisbon_visit is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=portugal_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=portugal_visits[1].id,
+                ),
+                TripCityVisit(
+                    trip_id=first_trip.id,
+                    city_visit_id=lisbon_visit.id,
+                ),
+                TripCountryVisit(
+                    trip_id=second_trip.id,
+                    country_visit_id=spain_visit.id,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        result = get_trip_country_codes_by_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert result[first_trip.id] == {"PT"}
+        assert result[second_trip.id] == {"ES"}
+
+
+def test_trip_insights_shared_flight_aggregation(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Flight Trip",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        flown_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+        )
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert flown_flight is not None
+        assert planned_flight is not None
+
+        session.add_all(
+            [
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flown_flight.id,
+                ),
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=planned_flight.id,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        all_flights = get_trip_flight_ids_by_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        completed_flights = get_trip_flight_ids_by_trip(
+            session=session,
+            user_id=user_id,
+            flown_only=True,
+        )
+
+        assert all_flights[trip.id] == {
+            flown_flight.id,
+            planned_flight.id,
+        }
+
+        assert completed_flights[trip.id] == {
+            flown_flight.id,
+        }
