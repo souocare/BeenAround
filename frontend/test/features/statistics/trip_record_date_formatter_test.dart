@@ -139,4 +139,49 @@ void main() {
 
     expect(result, isNot(contains('–')));
   });
+  testWidgets('shows both years when a Trip crosses years', (tester) async {
+    late String result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            result = TripRecordDateFormatter.formatExactRange(
+              context,
+              startedOn: DateTime(2024, 12, 29),
+              endedOn: DateTime(2025, 1, 3),
+            );
+
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    expect(result, contains('2024'));
+    expect(result, contains('2025'));
+    expect(result, contains('29'));
+    expect(result, contains('3'));
+  });
+  testWidgets('does not invent dates for unknown precision', (tester) async {
+    late String? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            result = TripRecordDateFormatter.formatPartialDate(
+              context,
+              date: DateTime(2025, 6, 10),
+              precision: 'unknown',
+            );
+
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    expect(result, isNull);
+  });
 }
