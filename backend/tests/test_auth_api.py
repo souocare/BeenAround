@@ -1101,3 +1101,71 @@ def test_mobile_logout_unknown_token_returns_204(
 
     assert response.status_code == 204
     assert response.content == b""
+
+
+def test_invalid_bearer_does_not_fallback_to_valid_web_cookie(
+    auth_client: tuple[TestClient, Session],
+) -> None:
+    """An invalid Bearer token must not fall back to Web authentication."""
+
+    client, _ = auth_client
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    response = client.get(
+        "/api/v1/trips",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_web_cookie_requires_csrf_even_with_valid_bearer(
+    auth_client: tuple[TestClient, Session],
+) -> None:
+    """A Web cookie must not bypass CSRF checks through a Bearer header."""
+
+    client, _ = auth_client
+
+    # Obtain Mobile credentials before creating a Web cookie.
+    headers = mobile_login_headers(client)
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert login_response.status_code == 200
+
+    # Both credentials are now present.
+    # The Web cookie still requires an allowed origin.
+    response = client.post(
+        "/api/v1/trips",
+        json={
+            "name": "Should Not Be Created",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Invalid request origin."
+
+    listed = client.get(
+        "/api/v1/trips",
+        headers=headers,
+    )
+
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 0
