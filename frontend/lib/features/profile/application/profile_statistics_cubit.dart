@@ -10,15 +10,19 @@ class ProfileStatisticsCubit extends Cubit<ProfileStatisticsState> {
 
   final StatisticsRepository _repository;
 
+  int _loadGeneration = 0;
+
   Future<void> load() async {
     if (isClosed) return;
+
+    final generation = ++_loadGeneration;
 
     emit(const ProfileStatisticsState(status: ProfileStatisticsStatus.loading));
 
     try {
       final overview = await _repository.getOverview();
 
-      if (isClosed) return;
+      if (isClosed || generation != _loadGeneration) return;
 
       emit(
         ProfileStatisticsState(
@@ -29,7 +33,7 @@ class ProfileStatisticsCubit extends Cubit<ProfileStatisticsState> {
         ),
       );
     } catch (_) {
-      if (isClosed) return;
+      if (isClosed || generation != _loadGeneration) return;
 
       emit(
         const ProfileStatisticsState(status: ProfileStatisticsStatus.failure),
