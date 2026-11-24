@@ -42,6 +42,13 @@ from app.services.statistics_aviation_flight_records import (
 from app.domain.geographic_distance import (
     great_circle_distance_km,
 )
+from app.services.statistics_trip_duration_records import (
+    get_trip_duration_records,
+)
+from app.services.statistics_trip_association_records import (
+    get_most_countries_trip,
+    get_most_flown_flights_trip,
+)
 
 
 TEST_PASSWORD = "correct-password-123"
@@ -4562,3 +4569,1392 @@ def test_trip_statistics_overview_isolates_associated_records(
         "countries_across_trips": 1,
         "trips_with_flights": 1,
     }
+
+
+def test_trip_duration_records_select_longest_and_shortest(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trips = [
+            Trip(
+                user_id=user_id,
+                name="Weekend",
+                started_on=date(2025, 5, 10),
+                started_on_precision="day",
+                ended_on=date(2025, 5, 11),
+                ended_on_precision="day",
+            ),
+            Trip(
+                user_id=user_id,
+                name="Summer Holiday",
+                started_on=date(2025, 7, 1),
+                started_on_precision="day",
+                ended_on=date(2025, 7, 10),
+                ended_on_precision="day",
+            ),
+            Trip(
+                user_id=user_id,
+                name="Day Trip",
+                started_on=date(2025, 9, 1),
+                started_on_precision="day",
+                ended_on=date(2025, 9, 1),
+                ended_on_precision="day",
+            ),
+        ]
+
+        session.add_all(trips)
+        session.flush()
+
+        records = get_trip_duration_records(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert records.longest is not None
+        assert records.shortest is not None
+
+        assert records.longest.trip_id == trips[1].id
+        assert records.longest.trip_name == "Summer Holiday"
+        assert records.longest.duration_days == 10
+        assert records.longest.started_on == date(2025, 7, 1)
+        assert records.longest.ended_on == date(2025, 7, 10)
+
+        assert records.shortest.trip_id == trips[2].id
+        assert records.shortest.trip_name == "Day Trip"
+        assert records.shortest.duration_days == 1
+
+
+def test_trip_duration_records_exclude_partial_dates(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=user_id,
+                    name="Year Precision",
+                    started_on=date(2024, 1, 1),
+                    started_on_precision="year",
+                    ended_on=date(2025, 1, 1),
+                    ended_on_precision="year",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Month Precision",
+                    started_on=date(2025, 6, 1),
+                    started_on_precision="month",
+                    ended_on=date(2025, 7, 1),
+                    ended_on_precision="month",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Missing End",
+                    started_on=date(2025, 8, 10),
+                    started_on_precision="day",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Missing Start",
+                    ended_on=date(2025, 9, 10),
+                    ended_on_precision="day",
+                ),
+            ]
+        )
+
+        session.flush()
+
+        records = get_trip_duration_records(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert records.longest is None
+        assert records.shortest is None
+
+
+def test_trip_duration_records_ties_prefer_earliest_start(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        later_trip = Trip(
+            user_id=user_id,
+            name="Later Trip",
+            started_on=date(2025, 8, 10),
+            started_on_precision="day",
+            ended_on=date(2025, 8, 14),
+            ended_on_precision="day",
+        )
+
+        earlier_trip = Trip(
+            user_id=user_id,
+            name="Earlier Trip",
+            started_on=date(2025, 3, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 3, 5),
+            ended_on_precision="day",
+        )
+
+        session.add_all([later_trip, earlier_trip])
+        session.flush()
+
+        records = get_trip_duration_records(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert records.longest is not None
+        assert records.shortest is not None
+
+        assert records.longest.trip_id == earlier_trip.id
+        assert records.shortest.trip_id == earlier_trip.id
+
+        assert records.longest.duration_days == 5
+        assert records.shortest.duration_days == 5
+
+
+def test_trip_duration_records_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        first_trip = Trip(
+            user_id=first_user_id,
+            name="Short Holiday",
+            started_on=date(2025, 6, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 6, 3),
+            ended_on_precision="day",
+        )
+
+        second_trip = Trip(
+            user_id=second_user_id,
+            name="Very Long Holiday",
+            started_on=date(2025, 1, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 2, 15),
+            ended_on_precision="day",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        first_records = get_trip_duration_records(
+            session=session,
+            user_id=first_user_id,
+        )
+
+        second_records = get_trip_duration_records(
+            session=session,
+            user_id=second_user_id,
+        )
+
+        assert first_records.longest is not None
+        assert second_records.longest is not None
+
+        assert first_records.longest.trip_id == first_trip.id
+        assert first_records.shortest is not None
+        assert first_records.shortest.trip_id == first_trip.id
+
+        assert second_records.longest.trip_id == second_trip.id
+        assert second_records.shortest is not None
+        assert second_records.shortest.trip_id == second_trip.id
+
+
+def test_trip_highlights_longest_matches_shared_duration_records(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Known Duration Trip",
+            started_on=date(2025, 4, 10),
+            started_on_precision="day",
+            ended_on=date(2025, 4, 20),
+            ended_on_precision="day",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        records = get_trip_duration_records(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert records.longest is not None
+
+        expected_id = str(records.longest.trip_id)
+        expected_name = records.longest.trip_name
+        expected_duration = records.longest.duration_days
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert response.status_code == 200
+
+    assert response.json()["trips"]["longest_trip"] == {
+        "trip_id": expected_id,
+        "trip_name": expected_name,
+        "duration_days": expected_duration,
+    }
+
+
+def test_trip_association_records_without_associations(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        # The fixture contains Trips, visits and flights,
+        # but no associations between them.
+        most_countries = get_most_countries_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        most_flights = get_most_flown_flights_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert most_countries is None
+        assert most_flights is None
+
+
+def test_trip_association_records_count_distinct_countries(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Portugal and Spain",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        portugal_visits = session.scalars(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+        ).all()
+
+        spain_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "ES",
+            )
+        )
+
+        lisbon_visits = session.scalars(
+            select(CityVisit).where(
+                CityVisit.user_id == user_id,
+                CityVisit.city_id == 2267057,
+            )
+        ).all()
+
+        assert len(portugal_visits) == 2
+        assert spain_visit is not None
+        assert len(lisbon_visits) == 2
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=visit.id,
+                )
+                for visit in portugal_visits
+            ]
+            + [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=spain_visit.id,
+                )
+            ]
+            + [
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=visit.id,
+                )
+                for visit in lisbon_visits
+            ]
+        )
+
+        session.flush()
+
+        record = get_most_countries_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert record is not None
+
+        assert record.trip_id == trip.id
+        assert record.trip_name == "Portugal and Spain"
+        assert record.count == 2
+
+
+def test_trip_association_records_infer_country_from_associated_city_visit(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Lisbon Visit",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        city_visit = session.scalar(
+            select(CityVisit).where(
+                CityVisit.user_id == user_id,
+                CityVisit.city_id == 2267057,
+            )
+        )
+
+        assert city_visit is not None
+
+        session.add(
+            TripCityVisit(
+                trip_id=trip.id,
+                city_visit_id=city_visit.id,
+            )
+        )
+
+        session.flush()
+
+        record = get_most_countries_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert record is not None
+        assert record.trip_id == trip.id
+        assert record.count == 1
+
+
+def test_trip_association_records_count_only_flown_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Flight Collection",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        flown_flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(
+                Flight.departure_on,
+                Flight.id,
+            )
+        ).all()
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert len(flown_flights) == 3
+        assert planned_flight is not None
+
+        session.add_all(
+            [
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flown_flights[0].id,
+                ),
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flown_flights[1].id,
+                ),
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=planned_flight.id,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        record = get_most_flown_flights_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert record is not None
+        assert record.trip_id == trip.id
+        assert record.count == 2
+
+
+def test_trip_association_records_exclude_planned_only_trips(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Future Journey",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned_flight is not None
+
+        session.add(
+            TripFlight(
+                trip_id=trip.id,
+                flight_id=planned_flight.id,
+            )
+        )
+
+        session.flush()
+
+        record = get_most_flown_flights_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert record is None
+
+
+def test_trip_association_records_ties_prefer_earliest_start(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        earlier_trip = Trip(
+            user_id=user_id,
+            name="Earlier Trip",
+            started_on=date(2024, 6, 1),
+            started_on_precision="day",
+        )
+
+        later_trip = Trip(
+            user_id=user_id,
+            name="Later Trip",
+            started_on=date(2025, 6, 1),
+            started_on_precision="day",
+        )
+
+        session.add_all([later_trip, earlier_trip])
+        session.flush()
+
+        portugal_visits = session.scalars(
+            select(CountryVisit)
+            .where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+            .order_by(CountryVisit.started_on)
+        ).all()
+
+        assert len(portugal_visits) == 2
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=earlier_trip.id,
+                    country_visit_id=portugal_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=later_trip.id,
+                    country_visit_id=portugal_visits[1].id,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        record = get_most_countries_trip(
+            session=session,
+            user_id=user_id,
+        )
+
+        assert record is not None
+        assert record.trip_id == earlier_trip.id
+        assert record.count == 1
+
+
+def test_trip_association_country_records_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        first_trip = Trip(
+            user_id=first_user_id,
+            name="Portugal Trip",
+        )
+
+        second_trip = Trip(
+            user_id=second_user_id,
+            name="Brazil Trip",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        portugal_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == first_user_id,
+                CountryVisit.country_code == "PT",
+            )
+        )
+
+        brazil_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == second_user_id,
+                CountryVisit.country_code == "BR",
+            )
+        )
+
+        assert portugal_visit is not None
+        assert brazil_visit is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=portugal_visit.id,
+                ),
+                TripCountryVisit(
+                    trip_id=second_trip.id,
+                    country_visit_id=brazil_visit.id,
+                ),
+            ]
+        )
+
+        session.flush()
+
+        first_record = get_most_countries_trip(
+            session=session,
+            user_id=first_user_id,
+        )
+
+        second_record = get_most_countries_trip(
+            session=session,
+            user_id=second_user_id,
+        )
+
+        assert first_record is not None
+        assert second_record is not None
+
+        assert first_record.trip_id == first_trip.id
+        assert second_record.trip_id == second_trip.id
+
+        assert first_record.count == 1
+        assert second_record.count == 1
+
+
+def test_trip_records_requires_authentication(
+    statistics_client: TestClient,
+) -> None:
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 401
+
+
+def test_trip_records_without_trips(
+    statistics_client: TestClient,
+) -> None:
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "longest_trip": None,
+        "shortest_trip": None,
+        "most_countries_trip": None,
+        "most_flown_flights_trip": None,
+    }
+
+
+def test_trip_records_select_duration_extremes(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        short_trip = Trip(
+            user_id=user_id,
+            name="Weekend in Porto",
+            started_on=date(2025, 5, 10),
+            started_on_precision="day",
+            ended_on=date(2025, 5, 11),
+            ended_on_precision="day",
+        )
+
+        long_trip = Trip(
+            user_id=user_id,
+            name="Japan Adventure",
+            started_on=date(2025, 10, 4),
+            started_on_precision="day",
+            ended_on=date(2025, 10, 24),
+            ended_on_precision="day",
+        )
+
+        partial_trip = Trip(
+            user_id=user_id,
+            name="Approximate Trip",
+            started_on=date(2024, 1, 1),
+            started_on_precision="year",
+            ended_on=date(2025, 1, 1),
+            ended_on_precision="year",
+        )
+
+        session.add_all(
+            [
+                short_trip,
+                long_trip,
+                partial_trip,
+            ]
+        )
+
+        session.flush()
+
+        short_id = str(short_trip.id)
+        long_id = str(long_trip.id)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["longest_trip"] == {
+        "trip_id": long_id,
+        "trip_name": "Japan Adventure",
+        "started_on": "2025-10-04",
+        "ended_on": "2025-10-24",
+        "duration_days": 21,
+    }
+
+    assert payload["shortest_trip"] == {
+        "trip_id": short_id,
+        "trip_name": "Weekend in Porto",
+        "started_on": "2025-05-10",
+        "ended_on": "2025-05-11",
+        "duration_days": 2,
+    }
+
+    assert payload["most_countries_trip"] is None
+    assert payload["most_flown_flights_trip"] is None
+
+
+def test_trip_records_select_country_and_flight_records(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        country_trip = Trip(
+            user_id=user_id,
+            name="Portugal and Spain",
+        )
+
+        flight_trip = Trip(
+            user_id=user_id,
+            name="Flight Collection",
+        )
+
+        session.add_all(
+            [
+                country_trip,
+                flight_trip,
+            ]
+        )
+
+        session.flush()
+
+        portugal_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+        )
+
+        spain_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "ES",
+            )
+        )
+
+        lisbon_visit = session.scalar(
+            select(CityVisit).where(
+                CityVisit.user_id == user_id,
+                CityVisit.city_id == 2267057,
+            )
+        )
+
+        assert portugal_visit is not None
+        assert spain_visit is not None
+        assert lisbon_visit is not None
+
+        flown_flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(
+                Flight.departure_on,
+                Flight.id,
+            )
+        ).all()
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert len(flown_flights) == 3
+        assert planned_flight is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=country_trip.id,
+                    country_visit_id=portugal_visit.id,
+                ),
+                TripCountryVisit(
+                    trip_id=country_trip.id,
+                    country_visit_id=spain_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=country_trip.id,
+                    city_visit_id=lisbon_visit.id,
+                ),
+                TripFlight(
+                    trip_id=flight_trip.id,
+                    flight_id=flown_flights[0].id,
+                ),
+                TripFlight(
+                    trip_id=flight_trip.id,
+                    flight_id=flown_flights[1].id,
+                ),
+                TripFlight(
+                    trip_id=flight_trip.id,
+                    flight_id=planned_flight.id,
+                ),
+            ]
+        )
+
+        country_trip_id = str(country_trip.id)
+        flight_trip_id = str(flight_trip.id)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["most_countries_trip"] == {
+        "trip_id": country_trip_id,
+        "trip_name": "Portugal and Spain",
+        "started_on": None,
+        "started_on_precision": None,
+        "country_count": 2,
+    }
+
+    assert payload["most_flown_flights_trip"] == {
+        "trip_id": flight_trip_id,
+        "trip_name": "Flight Collection",
+        "started_on": None,
+        "started_on_precision": None,
+        "flight_count": 2,
+    }
+
+
+def test_trip_records_exclude_planned_only_flights(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        trip = Trip(
+            user_id=user_id,
+            name="Future Journey",
+        )
+
+        session.add(trip)
+        session.flush()
+
+        planned_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "planned",
+            )
+        )
+
+        assert planned_flight is not None
+
+        session.add(
+            TripFlight(
+                trip_id=trip.id,
+                flight_id=planned_flight.id,
+            )
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["most_flown_flights_trip"] is None
+
+
+def test_trip_records_are_user_isolated(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        first_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        second_user_id = session.scalar(
+            select(User.id).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert first_user_id is not None
+        assert second_user_id is not None
+
+        first_trip = Trip(
+            user_id=first_user_id,
+            name="First User Trip",
+            started_on=date(2025, 6, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 6, 3),
+            ended_on_precision="day",
+        )
+
+        second_trip = Trip(
+            user_id=second_user_id,
+            name="Second User Trip",
+            started_on=date(2025, 1, 1),
+            started_on_precision="day",
+            ended_on=date(2025, 2, 15),
+            ended_on_precision="day",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        first_id = str(first_trip.id)
+        second_id = str(second_trip.id)
+
+        session.commit()
+
+    first_headers = login_mobile(
+        statistics_client,
+        username="goncalo",
+    )
+
+    second_headers = login_mobile(
+        statistics_client,
+        username="anotheruser",
+    )
+
+    first_response = statistics_client.get(
+        "/api/v1/statistics/trips/records",
+        headers=first_headers,
+    )
+
+    second_response = statistics_client.get(
+        "/api/v1/statistics/trips/records",
+        headers=second_headers,
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    first_payload = first_response.json()
+    second_payload = second_response.json()
+
+    assert first_payload["longest_trip"]["trip_id"] == first_id
+    assert first_payload["shortest_trip"]["trip_id"] == first_id
+
+    assert second_payload["longest_trip"]["trip_id"] == second_id
+    assert second_payload["shortest_trip"]["trip_id"] == second_id
+
+    assert first_payload["most_countries_trip"] is None
+    assert first_payload["most_flown_flights_trip"] is None
+
+    assert second_payload["most_countries_trip"] is None
+    assert second_payload["most_flown_flights_trip"] is None
+
+
+def test_trip_records_longest_matches_highlights(
+    statistics_client: TestClient,
+) -> None:
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        session.add_all(
+            [
+                Trip(
+                    user_id=user_id,
+                    name="Short Trip",
+                    started_on=date(2025, 5, 10),
+                    started_on_precision="day",
+                    ended_on=date(2025, 5, 11),
+                    ended_on_precision="day",
+                ),
+                Trip(
+                    user_id=user_id,
+                    name="Long Trip",
+                    started_on=date(2025, 7, 1),
+                    started_on_precision="day",
+                    ended_on=date(2025, 7, 15),
+                    ended_on_precision="day",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    records_response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    highlights_response = statistics_client.get("/api/v1/statistics/highlights")
+
+    assert records_response.status_code == 200
+    assert highlights_response.status_code == 200
+
+    longest_record = records_response.json()["longest_trip"]
+
+    longest_highlight = highlights_response.json()["trips"]["longest_trip"]
+
+    assert longest_record is not None
+    assert longest_highlight is not None
+
+    assert longest_record["trip_id"] == longest_highlight["trip_id"]
+
+    assert longest_record["trip_name"] == longest_highlight["trip_name"]
+
+    assert longest_record["duration_days"] == longest_highlight["duration_days"]
+
+
+def test_trip_records_association_ties_use_trip_uuid(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        first_trip = Trip(
+            user_id=user_id,
+            name="First Trip",
+        )
+
+        second_trip = Trip(
+            user_id=user_id,
+            name="Second Trip",
+        )
+
+        session.add_all([first_trip, second_trip])
+        session.flush()
+
+        trip_ids = [
+            first_trip.id,
+            second_trip.id,
+        ]
+
+        expected_winner = str(min(trip_ids, key=str))
+
+        portugal_visits = session.scalars(
+            select(CountryVisit)
+            .where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+            .order_by(CountryVisit.started_on)
+        ).all()
+
+        assert len(portugal_visits) == 2
+
+        flown_flights = session.scalars(
+            select(Flight)
+            .where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+            .order_by(
+                Flight.departure_on,
+                Flight.id,
+            )
+        ).all()
+
+        assert len(flown_flights) == 3
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=first_trip.id,
+                    country_visit_id=portugal_visits[0].id,
+                ),
+                TripCountryVisit(
+                    trip_id=second_trip.id,
+                    country_visit_id=portugal_visits[1].id,
+                ),
+                TripFlight(
+                    trip_id=first_trip.id,
+                    flight_id=flown_flights[0].id,
+                ),
+                TripFlight(
+                    trip_id=second_trip.id,
+                    flight_id=flown_flights[1].id,
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    countries_record = payload["most_countries_trip"]
+    flights_record = payload["most_flown_flights_trip"]
+
+    assert countries_record is not None
+    assert flights_record is not None
+
+    assert countries_record["country_count"] == 1
+    assert flights_record["flight_count"] == 1
+
+    assert countries_record["trip_id"] == expected_winner
+    assert flights_record["trip_id"] == expected_winner
+
+
+def test_trip_records_preserve_partial_start_dates(
+    statistics_client: TestClient,
+) -> None:
+    seed_overview_records(statistics_client)
+
+    override = statistics_client.app.dependency_overrides[get_db]
+
+    with contextmanager(override)() as session:
+        user_id = session.scalar(
+            select(User.id).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user_id is not None
+
+        country_trip = Trip(
+            user_id=user_id,
+            name="Year Precision Trip",
+            started_on=date(2024, 1, 1),
+            started_on_precision="year",
+        )
+
+        flight_trip = Trip(
+            user_id=user_id,
+            name="Month Precision Trip",
+            started_on=date(2025, 6, 1),
+            started_on_precision="month",
+        )
+
+        session.add_all([country_trip, flight_trip])
+        session.flush()
+
+        portugal_visit = session.scalar(
+            select(CountryVisit).where(
+                CountryVisit.user_id == user_id,
+                CountryVisit.country_code == "PT",
+            )
+        )
+
+        flown_flight = session.scalar(
+            select(Flight).where(
+                Flight.user_id == user_id,
+                Flight.status == "flown",
+            )
+        )
+
+        assert portugal_visit is not None
+        assert flown_flight is not None
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=country_trip.id,
+                    country_visit_id=portugal_visit.id,
+                ),
+                TripFlight(
+                    trip_id=flight_trip.id,
+                    flight_id=flown_flight.id,
+                ),
+            ]
+        )
+
+        country_trip_id = str(country_trip.id)
+        flight_trip_id = str(flight_trip.id)
+
+        session.commit()
+
+    login_web(statistics_client)
+
+    response = statistics_client.get("/api/v1/statistics/trips/records")
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["most_countries_trip"] == {
+        "trip_id": country_trip_id,
+        "trip_name": "Year Precision Trip",
+        "started_on": "2024-01-01",
+        "started_on_precision": "year",
+        "country_count": 1,
+    }
+
+    assert payload["most_flown_flights_trip"] == {
+        "trip_id": flight_trip_id,
+        "trip_name": "Month Precision Trip",
+        "started_on": "2025-06-01",
+        "started_on_precision": "month",
+        "flight_count": 1,
+    }
+
+    assert payload["longest_trip"] is None
+    assert payload["shortest_trip"] is None

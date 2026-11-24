@@ -49,6 +49,9 @@ from app.services.statistics_aviation_queries import (
 from app.services.statistics_aviation_flight_records import (
     get_distance_flight_records,
 )
+from app.services.statistics_trip_duration_records import (
+    get_trip_duration_records,
+)
 
 
 def _get_most_visited_country(
@@ -348,25 +351,6 @@ def get_aviation_highlights(
     )
 
 
-def get_statistics_highlights(
-    *,
-    session: Session,
-    user_id: UUID,
-) -> StatisticsHighlightsResponse:
-    """Collect personal highlights grouped by statistics domain."""
-
-    return StatisticsHighlightsResponse(
-        geography=get_geography_highlights(
-            session=session,
-            user_id=user_id,
-        ),
-        aviation=get_aviation_highlights(
-            session=session,
-            user_id=user_id,
-        ),
-    )
-
-
 def _get_most_destinations_trip(
     *,
     session: Session,
@@ -538,40 +522,23 @@ def _get_longest_trip(
     session: Session,
     user_id: UUID,
 ) -> LongestTrip | None:
-    """Find the longest Trip with exact start and end dates."""
+    """Build the longest Trip highlight from shared duration records."""
 
-    trips = session.scalars(
-        select(Trip).where(
-            Trip.user_id == user_id,
-            Trip.started_on.is_not(None),
-            Trip.ended_on.is_not(None),
-            Trip.started_on_precision == "day",
-            Trip.ended_on_precision == "day",
-        )
-    ).all()
+    records = get_trip_duration_records(
+        session=session,
+        user_id=user_id,
+    )
 
-    longest: LongestTrip | None = None
+    longest = records.longest
 
-    for trip in trips:
-        duration_days = (trip.ended_on - trip.started_on).days + 1
+    if longest is None:
+        return None
 
-        if duration_days < 1:
-            continue
-
-        if longest is not None:
-            if duration_days < longest.duration_days:
-                continue
-
-            if duration_days == longest.duration_days and str(trip.id) >= str(longest.trip_id):
-                continue
-
-        longest = LongestTrip(
-            trip_id=trip.id,
-            trip_name=trip.name,
-            duration_days=duration_days,
-        )
-
-    return longest
+    return LongestTrip(
+        trip_id=longest.trip_id,
+        trip_name=longest.trip_name,
+        duration_days=longest.duration_days,
+    )
 
 
 def get_trips_highlights(
