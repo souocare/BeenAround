@@ -33,9 +33,9 @@ class User(TimestampMixin, Base):
         nullable=True,
     )
 
-    display_name: Mapped[str] = mapped_column(
+    display_name: Mapped[str | None] = mapped_column(
         String(100),
-        nullable=False,
+        nullable=True,
     )
 
     password_hash: Mapped[str] = mapped_column(
