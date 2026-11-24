@@ -10,6 +10,7 @@ import 'package:beenaround/features/statistics/presentation/widgets/statistics_t
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_timeline_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/statistics_highlights_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/geography_statistics_section.dart';
+import 'package:beenaround/features/statistics/presentation/widgets/trip_records_section.dart';
 import 'package:beenaround/features/statistics/presentation/widgets/trip_statistics_overview_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -361,7 +362,13 @@ class _TripsContent extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [TripStatisticsOverviewSection()],
+      children: [
+        TripStatisticsOverviewSection(),
+
+        SizedBox(height: 36),
+
+        TripRecordsSection(),
+      ],
     );
   }
 }
