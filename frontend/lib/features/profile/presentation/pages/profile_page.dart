@@ -4,9 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../auth/domain/authenticated_user.dart';
 import '../../../../app/theme/theme_cubit.dart';
 import '../widgets/theme_option.dart';
+import '../widgets/profile_header.dart';
 
 class ProfilePage extends StatelessWidget {
-  const ProfilePage({required this.user, required this.onLogout});
+  const ProfilePage({super.key, required this.user, required this.onLogout});
 
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
@@ -24,29 +25,7 @@ class ProfilePage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              CircleAvatar(
-                radius: 36,
-                backgroundColor: colors.surfaceContainerHigh,
-                child: Icon(Icons.person, size: 36, color: colors.primary),
-              ),
-
-              const SizedBox(height: 20),
-
-              Text(
-                user.displayName,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.headlineSmall,
-              ),
-
-              const SizedBox(height: 8),
-
-              Text(
-                '@${user.username}',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
+              ProfileHeader(user: user),
 
               const SizedBox(height: 36),
 
