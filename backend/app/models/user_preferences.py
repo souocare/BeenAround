@@ -76,3 +76,11 @@ class UserPreferences(Base):
         default=DistanceUnit.KILOMETERS,
         server_default=DistanceUnit.KILOMETERS.value,
     )
+
+
+class CountryCountingSystem(StrEnum):
+    """User-selected country counting convention."""
+
+    UN_195 = "un195"
+    UN_197 = "un197"
+    ALL_TERRITORIES = "all_territories"
