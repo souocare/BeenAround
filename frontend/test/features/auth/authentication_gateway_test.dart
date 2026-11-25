@@ -16,6 +16,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:beenaround/features/auth/application/auth_cubit.dart';
+import 'package:beenaround/features/explore/application/explore_cubit.dart';
+import 'package:beenaround/features/profile/presentation/widgets/profile_header.dart';
 
 const testUser = AuthenticatedUser(
   id: 'user-1',
@@ -336,4 +339,92 @@ void main() {
 
     expect(find.byType(AuthenticatedAppShell), findsOneWidget);
   });
+  testWidgets(
+    'identity update refreshes Profile without restarting the session',
+    (tester) async {
+      // Restore an existing Web session.
+      await tester.pumpWidget(createApp(isWeb: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+      // Retrieve the actual authenticated session dependencies.
+      final shellContext = tester.element(find.byType(AuthenticatedAppShell));
+
+      final authCubit = shellContext.read<AuthCubit>();
+      final exploreCubit = shellContext.read<ExploreCubit>();
+
+      final originalSessionGeneration = authCubit.sessionGeneration;
+      final originalShellState = tester.state(
+        find.byType(AuthenticatedAppShell),
+      );
+
+      final originalCurrentUserCalls = sessionRepository.currentUserCalls;
+
+      expect(authCubit.state.user?.username, 'goncalo');
+      expect(authCubit.state.user?.displayName, 'Gonçalo');
+
+      // Navigate to Profile.
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProfileHeader), findsOneWidget);
+
+      expect(find.text('Gonçalo'), findsOneWidget);
+      expect(find.text('@goncalo'), findsOneWidget);
+
+      // Update the current session identity.
+      final updated = authCubit.updateAuthenticatedIdentity(
+        expectedSessionGeneration: originalSessionGeneration,
+        userId: testUser.id,
+        username: 'updated_username',
+        displayName: 'Gonçalo Fonseca',
+      );
+
+      expect(updated, isTrue);
+
+      await tester.pumpAndSettle();
+
+      // The Profile immediately displays the new identity.
+      expect(find.byType(ProfileHeader), findsOneWidget);
+
+      expect(find.text('Gonçalo Fonseca'), findsOneWidget);
+
+      expect(find.text('@updated_username'), findsOneWidget);
+
+      // Previous identity must no longer be displayed.
+      expect(find.text('@goncalo'), findsNothing);
+
+      // The authentication session is unchanged.
+      expect(authCubit.sessionGeneration, originalSessionGeneration);
+
+      expect(authCubit.state.isAuthenticated, isTrue);
+      expect(authCubit.state.user?.id, testUser.id);
+      expect(authCubit.state.user?.isAdmin, isTrue);
+
+      // The same Shell State must be preserved.
+      final updatedShellState = tester.state(
+        find.byType(AuthenticatedAppShell),
+      );
+
+      expect(identical(originalShellState, updatedShellState), isTrue);
+
+      // The ExploreCubit must not be recreated.
+      final updatedShellContext = tester.element(
+        find.byType(AuthenticatedAppShell),
+      );
+
+      final updatedExploreCubit = updatedShellContext.read<ExploreCubit>();
+
+      expect(identical(exploreCubit, updatedExploreCubit), isTrue);
+
+      // Identity changes must not trigger an additional /auth/me request.
+      expect(sessionRepository.currentUserCalls, originalCurrentUserCalls);
+
+      // The selected navigation destination remains Profile.
+      expect(find.byType(ProfileHeader), findsOneWidget);
+
+      expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+    },
+  );
 }
