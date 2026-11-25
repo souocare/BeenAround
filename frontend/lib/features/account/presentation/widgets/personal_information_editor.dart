@@ -30,6 +30,8 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
   late final TextEditingController _usernameController;
   late final TextEditingController _displayNameController;
   late final TextEditingController _emailController;
+  String? _submittedUsername;
+  String? _submittedEmail;
 
   @override
   void initState() {
@@ -79,6 +81,34 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
         _email != _originalEmail;
   }
 
+  bool _hasUsernameConflict(AccountState state) {
+    return state.hasError &&
+        state.failure == AccountFailure.conflict &&
+        state.conflictField == 'username' &&
+        _submittedUsername == _username;
+  }
+
+  bool _hasEmailConflict(AccountState state) {
+    return state.hasError &&
+        state.failure == AccountFailure.conflict &&
+        state.conflictField == 'email' &&
+        _submittedEmail == _email;
+  }
+
+  bool _hasVisibleFailure(AccountState state) {
+    if (!state.hasError) return false;
+
+    if (state.failure != AccountFailure.conflict) {
+      return true;
+    }
+
+    return switch (state.conflictField) {
+      'username' => _hasUsernameConflict(state),
+      'email' => _hasEmailConflict(state),
+      _ => true,
+    };
+  }
+
   AccountUpdate _buildUpdate() {
     final usernameUpdate = _username != widget.account.username
         ? AccountFieldUpdate<String>.set(_username)
@@ -113,6 +143,10 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
     if (!_formKey.currentState!.validate()) return;
 
     final update = _buildUpdate();
+
+    // Associate any server-side conflict with the submitted values.
+    _submittedUsername = _username;
+    _submittedEmail = _email;
 
     await cubit.updateAccount(update);
 
@@ -226,7 +260,7 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
                   labelText: 'Username',
                   prefixIcon: const Icon(Icons.alternate_email),
                   border: const OutlineInputBorder(),
-                  errorText: state.hasError && state.conflictField == 'username'
+                  errorText: _hasUsernameConflict(state)
                       ? 'This username is already in use.'
                       : null,
                 ),
@@ -262,14 +296,14 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
                   helperText: 'Optional',
                   prefixIcon: const Icon(Icons.mail_outline),
                   border: const OutlineInputBorder(),
-                  errorText: state.hasError && state.conflictField == 'email'
+                  errorText: _hasEmailConflict(state)
                       ? 'This email address is already in use.'
                       : null,
                 ),
                 validator: _validateEmail,
               ),
 
-              if (state.hasError) ...[
+              if (_hasVisibleFailure(state)) ...[
                 const SizedBox(height: 12),
 
                 Text(

@@ -27,7 +27,6 @@ class PersonalInformationPage extends StatelessWidget {
 
                 if (account == null && state.hasError) {
                   return _AccountLoadError(
-                    failure: state.failure,
                     onRetry: () {
                       context.read<AccountCubit>().loadAccount();
                     },
@@ -270,9 +269,8 @@ class _AccountInformationRow extends StatelessWidget {
 }
 
 class _AccountLoadError extends StatelessWidget {
-  const _AccountLoadError({required this.failure, required this.onRetry});
+  const _AccountLoadError({required this.onRetry});
 
-  final Object? failure;
   final VoidCallback onRetry;
 
   @override

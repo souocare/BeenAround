@@ -302,11 +302,6 @@ void main() {
       '',
     );
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Email Address'),
-      '',
-    );
-
     await tester.pump();
 
     final emailField = tester.widget<TextFormField>(
@@ -353,5 +348,107 @@ void main() {
     expect(find.text('Your account'), findsOneWidget);
     expect(find.text('Gonçalo Fonseca'), findsOneWidget);
     expect(find.text('Unsaved Name'), findsNothing);
+  });
+  testWidgets('username conflict clears when submitted value changes', (
+    tester,
+  ) async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (_) async {
+      throw const AccountException(AccountFailure.conflict, field: 'username');
+    };
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    final usernameField = find.widgetWithText(TextFormField, 'Username');
+
+    await tester.enterText(usernameField, 'existinguser');
+    await tester.pump();
+
+    final saveFinder = find.widgetWithText(FilledButton, 'Save Changes');
+
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 1);
+
+    expect(find.text('This username is already in use.'), findsOneWidget);
+
+    // Correcting the rejected value must clear the visible conflict.
+    await tester.enterText(usernameField, 'availableuser');
+    await tester.pump();
+
+    expect(find.text('This username is already in use.'), findsNothing);
+
+    // Returning to the rejected value restores the warning.
+    await tester.enterText(usernameField, 'existinguser');
+    await tester.pump();
+
+    expect(find.text('This username is already in use.'), findsOneWidget);
+
+    // No additional request should be made while typing.
+    expect(repository.updateCalls, 1);
+  });
+  testWidgets('email conflict clears when submitted value changes', (
+    tester,
+  ) async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (_) async {
+      throw const AccountException(AccountFailure.conflict, field: 'email');
+    };
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    final emailField = find.widgetWithText(TextFormField, 'Email Address');
+
+    await tester.enterText(emailField, 'existing@example.com');
+
+    await tester.pump();
+
+    final saveFinder = find.widgetWithText(FilledButton, 'Save Changes');
+
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 1);
+
+    expect(find.text('This email address is already in use.'), findsOneWidget);
+
+    await tester.enterText(emailField, 'available@example.com');
+
+    await tester.pumpAndSettle();
+
+    final updatedEmailField = tester.widget<TextFormField>(emailField);
+
+    expect(updatedEmailField.controller?.text, 'available@example.com');
+
+    final inputDecoration = tester.widget<InputDecorator>(
+      find.descendant(of: emailField, matching: find.byType(InputDecorator)),
+    );
+
+    expect(
+      inputDecoration.decoration.errorText,
+      isNull,
+      reason: 'The conflict must disappear after changing the rejected email.',
+    );
+
+    expect(find.text('This email address is already in use.'), findsNothing);
+
+    expect(repository.updateCalls, 1);
   });
 }
