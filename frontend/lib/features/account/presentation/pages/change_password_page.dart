@@ -10,11 +10,12 @@ class ChangePasswordPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Change Password')),
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: const SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: ChangePasswordForm(),
             ),
           ),

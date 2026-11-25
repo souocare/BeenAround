@@ -159,11 +159,46 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
                   enabled: !submitting,
                   obscureText: !_showCurrentPassword,
                   maxLength: 1024,
+                  buildCounter:
+                      (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => null,
                   autofillHints: const [AutofillHints.password],
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
                     labelText: 'Current Password',
-                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
+                    ),
+
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.primary, width: 1.5),
+                    ),
+
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error),
+                    ),
+
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error, width: 1.5),
+                    ),
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       tooltip: _showCurrentPassword
@@ -193,12 +228,47 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
                   enabled: !submitting,
                   obscureText: !_showNewPassword,
                   maxLength: 1024,
+                  buildCounter:
+                      (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => null,
                   autofillHints: const [AutofillHints.newPassword],
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
                     labelText: 'New Password',
                     helperText: 'At least 12 characters.',
-                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
+                    ),
+
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.primary, width: 1.5),
+                    ),
+
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error),
+                    ),
+
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error, width: 1.5),
+                    ),
                     prefixIcon: const Icon(Icons.key_outlined),
                     suffixIcon: IconButton(
                       tooltip: _showNewPassword
@@ -228,11 +298,46 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
                   enabled: !submitting,
                   obscureText: !_showConfirmPassword,
                   maxLength: 1024,
+                  buildCounter:
+                      (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => null,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: submitting ? null : (_) => _submit(),
                   decoration: InputDecoration(
                     labelText: 'Confirm New Password',
-                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.45,
+                    ),
+
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.primary, width: 1.5),
+                    ),
+
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error),
+                    ),
+
+                    focusedErrorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: colors.error, width: 1.5),
+                    ),
                     prefixIcon: const Icon(Icons.verified_user_outlined),
                     suffixIcon: IconButton(
                       tooltip: _showConfirmPassword

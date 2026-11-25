@@ -14,7 +14,8 @@ class PersonalInformationPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Personal Information')),
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: BlocBuilder<AccountCubit, AccountState>(
@@ -92,7 +93,7 @@ class _AccountDetailsState extends State<_AccountDetails> {
     final colors = theme.colorScheme;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: _isEditing
           ? PersonalInformationEditor(
               account: widget.account,
@@ -112,14 +113,37 @@ class _AccountDetailsState extends State<_AccountDetails> {
                 const SizedBox(height: 8),
 
                 Text(
-                  'Review the personal information associated '
-                  'with your BeenAround account.',
+                  'Personal details associated with '
+                  'your BeenAround account.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
                 ),
 
                 const SizedBox(height: 32),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'ACCOUNT DETAILS',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                    ),
+
+                    TextButton.icon(
+                      onPressed: widget.isRefreshing ? null : _startEditing,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Edit Information'),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 12),
 
                 _AccountInformationCard(account: widget.account),
 
@@ -133,22 +157,30 @@ class _AccountDetailsState extends State<_AccountDetails> {
                   _AccountRefreshError(onRetry: widget.onRetry),
                 ],
 
-                const SizedBox(height: 28),
-
-                FilledButton.icon(
-                  onPressed: widget.isRefreshing ? null : _startEditing,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit Information'),
-                ),
-
                 const SizedBox(height: 24),
 
-                Text(
-                  'Your account information is private and '
-                  'is not included in your public travel history.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+
+                    const SizedBox(width: 10),
+
+                    Expanded(
+                      child: Text(
+                        'Your account information is private '
+                        'and is not included in your public '
+                        'travel history.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -161,65 +193,52 @@ class _AccountInformationCard extends StatelessWidget {
 
   final Account account;
 
+  Widget _divider(BuildContext context) {
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 16,
+      endIndent: 16,
+      color: Theme.of(
+        context,
+      ).colorScheme.outlineVariant.withValues(alpha: 0.35),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
     return Material(
       color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _AccountInformationRow(
-            label: 'Username',
-            value: account.username,
-            icon: Icons.alternate_email,
-          ),
+          _AccountInformationRow(label: 'Username', value: account.username),
 
           _divider(context),
 
           _AccountInformationRow(
             label: 'Display Name',
             value: account.displayName,
-            icon: Icons.badge_outlined,
           ),
 
           _divider(context),
 
-          _AccountInformationRow(
-            label: 'Email Address',
-            value: account.email,
-            icon: Icons.mail_outline,
-          ),
+          _AccountInformationRow(label: 'Email Address', value: account.email),
         ],
       ),
-    );
-  }
-
-  Widget _divider(BuildContext context) {
-    return Divider(
-      height: 1,
-      thickness: 1,
-      indent: 56,
-      color: Theme.of(
-        context,
-      ).colorScheme.outlineVariant.withValues(alpha: 0.5),
     );
   }
 }
 
 class _AccountInformationRow extends StatelessWidget {
-  const _AccountInformationRow({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
+  const _AccountInformationRow({required this.label, required this.value});
 
   final String label;
   final String? value;
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -229,37 +248,24 @@ class _AccountInformationRow extends StatelessWidget {
     final hasValue = value != null && value!.trim().isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 22, color: colors.primary),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
 
-          const SizedBox(width: 18),
+          const SizedBox(height: 6),
 
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-
-                const SizedBox(height: 6),
-
-                SelectableText(
-                  hasValue ? value! : 'Not set',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: hasValue
-                        ? colors.onSurface
-                        : colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+          SelectableText(
+            hasValue ? value! : 'Not set',
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w500,
+              color: hasValue ? colors.onSurface : colors.onSurfaceVariant,
             ),
           ),
         ],

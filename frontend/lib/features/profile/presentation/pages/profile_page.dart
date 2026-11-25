@@ -55,16 +55,24 @@ class ProfilePage extends StatelessWidget {
                       subtitle: 'Manage your account details.',
                       onTap: () => openPersonalInformation(context),
                     ),
-                    ProfileSettingsTile(
-                      icon: Icons.lock_outline,
-                      title: 'Security & Sessions',
-                      subtitle: 'Password and active sessions.',
-                      onTap: () => openChangePassword(context),
-                    ),
                     const ProfileSettingsTile(
                       icon: Icons.shield_outlined,
                       title: 'Privacy & Data',
                       subtitle: 'Manage your personal information.',
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 28),
+
+                ProfileSettingsGroup(
+                  title: 'Security',
+                  children: [
+                    ProfileSettingsTile(
+                      icon: Icons.lock_outline,
+                      title: 'Change Password',
+                      subtitle: 'Update your account password.',
+                      onTap: () => openChangePassword(context),
                     ),
                   ],
                 ),

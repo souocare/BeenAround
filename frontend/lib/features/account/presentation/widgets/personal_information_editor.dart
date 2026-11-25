@@ -217,6 +217,37 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
     };
   }
 
+  InputDecoration _fieldDecoration({
+    required String label,
+    String? helper,
+    String? error,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+
+    OutlineInputBorder border({Color? color, double width = 1}) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: color == null
+            ? BorderSide.none
+            : BorderSide(color: color, width: width),
+      );
+    }
+
+    return InputDecoration(
+      labelText: label,
+      helperText: helper,
+      errorText: error,
+      filled: true,
+      fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+      border: border(),
+      enabledBorder: border(),
+      focusedBorder: border(color: colors.primary, width: 1.5),
+      errorBorder: border(color: colors.error),
+      focusedErrorBorder: border(color: colors.error, width: 1.5),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -255,12 +286,17 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
                 enabled: !isSaving,
                 textInputAction: TextInputAction.next,
                 maxLength: 32,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
                 autovalidateMode: AutovalidateMode.onUserInteraction,
-                decoration: InputDecoration(
-                  labelText: 'Username',
-                  prefixIcon: const Icon(Icons.alternate_email),
-                  border: const OutlineInputBorder(),
-                  errorText: _hasUsernameConflict(state)
+                decoration: _fieldDecoration(
+                  label: 'Username',
+                  error: _hasUsernameConflict(state)
                       ? 'This username is already in use.'
                       : null,
                 ),
@@ -274,11 +310,16 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
                 enabled: !isSaving,
                 textInputAction: TextInputAction.next,
                 maxLength: 100,
-                decoration: const InputDecoration(
-                  labelText: 'Display Name',
-                  helperText: 'Optional',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                  border: OutlineInputBorder(),
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
+                decoration: _fieldDecoration(
+                  label: 'Display Name',
+                  helper: 'Optional',
                 ),
                 validator: _validateDisplayName,
               ),
@@ -291,12 +332,17 @@ class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
                 textInputAction: TextInputAction.done,
                 keyboardType: TextInputType.emailAddress,
                 maxLength: 320,
-                decoration: InputDecoration(
-                  labelText: 'Email Address',
-                  helperText: 'Optional',
-                  prefixIcon: const Icon(Icons.mail_outline),
-                  border: const OutlineInputBorder(),
-                  errorText: _hasEmailConflict(state)
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
+                decoration: _fieldDecoration(
+                  label: 'Email Address',
+                  helper: 'Optional',
+                  error: _hasEmailConflict(state)
                       ? 'This email address is already in use.'
                       : null,
                 ),
