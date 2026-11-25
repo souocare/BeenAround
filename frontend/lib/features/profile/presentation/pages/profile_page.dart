@@ -12,6 +12,7 @@ import '../../../statistics/domain/statistics_repository.dart';
 import '../../application/profile_statistics_cubit.dart';
 import '../widgets/profile_statistics.dart';
 import '../../../account/presentation/navigation/open_personal_information.dart';
+import '../../../account/presentation/navigation/open_change_password.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({required this.user, required this.onLogout, super.key});
@@ -54,10 +55,11 @@ class ProfilePage extends StatelessWidget {
                       subtitle: 'Manage your account details.',
                       onTap: () => openPersonalInformation(context),
                     ),
-                    const ProfileSettingsTile(
+                    ProfileSettingsTile(
                       icon: Icons.lock_outline,
                       title: 'Security & Sessions',
                       subtitle: 'Password and active sessions.',
+                      onTap: () => openChangePassword(context),
                     ),
                     const ProfileSettingsTile(
                       icon: Icons.shield_outlined,
