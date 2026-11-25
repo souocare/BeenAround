@@ -48,6 +48,9 @@ import '../../statistics/data/api_statistics_repository.dart';
 import '../../statistics/domain/statistics_repository.dart';
 import '../../account/data/api_account_repository.dart';
 import '../../account/domain/account_repository.dart';
+import '../../preferences/application/preferences_cubit.dart';
+import '../../preferences/data/api_preferences_repository.dart';
+import '../../preferences/domain/preferences_repository.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -167,7 +170,7 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
               }
 
               return _AuthenticatedSession(
-                key: ValueKey(user.id),
+                key: ValueKey((user.id, _authCubit.sessionGeneration)),
                 apiClient: _apiClient,
                 user: user,
                 onLogout: _authCubit.logout,
@@ -284,6 +287,13 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         RepositoryProvider<SessionsRepository>(
           create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),
         ),
+        BlocProvider<PreferencesCubit>(
+          lazy: false,
+          create: (context) => PreferencesCubit(
+            repository: context.read<PreferencesRepository>(),
+            authCubit: context.read<AuthCubit>(),
+          )..loadPreferences(),
+        ),
 
         RepositoryProvider<TripAssociationRepository>(
           create: (_) =>
@@ -299,10 +309,21 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
           create: (_) => ApiAirlineRepository(apiClient: widget.apiClient),
         ),
       ],
-      child: BlocProvider<ExploreCubit>(
-        create: (context) =>
-            ExploreCubit(repository: context.read<CountriesRepository>())
-              ..load(),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<PreferencesCubit>(
+            lazy: false,
+            create: (context) => PreferencesCubit(
+              repository: context.read<PreferencesRepository>(),
+              authCubit: context.read<AuthCubit>(),
+            )..loadPreferences(),
+          ),
+          BlocProvider<ExploreCubit>(
+            create: (context) =>
+                ExploreCubit(repository: context.read<CountriesRepository>())
+                  ..load(),
+          ),
+        ],
         child: AuthenticatedAppShell(
           user: widget.user,
           onLogout: widget.onLogout,
