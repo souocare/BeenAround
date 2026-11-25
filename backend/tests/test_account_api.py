@@ -19,6 +19,8 @@ from app.models.user import User
 
 BASE_URL = "/api/v1/account/me"
 TEST_PASSWORD = "correct-password-123"
+PASSWORD_URL = "/api/v1/account/me/change-password"
+NEW_PASSWORD = "updated-password-456"
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -476,3 +478,316 @@ def test_empty_patch_preserves_account(
 
     assert response.status_code == 200
     assert response.json() == before.json()
+
+
+def test_web_password_change_preserves_current_session(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+
+    # The current Web session remains authenticated.
+    me_response = client.get("/api/v1/auth/me")
+
+    assert me_response.status_code == 200
+    assert me_response.json()["username"] == "goncalo"
+
+
+def test_mobile_password_change_preserves_current_session(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    headers = login_mobile(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 204, response.text
+
+    # The existing access token remains valid for the current session.
+    me_response = client.get(
+        "/api/v1/auth/mobile/me",
+        headers=headers,
+    )
+
+    assert me_response.status_code == 200
+
+
+def test_password_change_rejects_incorrect_current_password(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": "incorrect-password-123",
+            "new_password": NEW_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+
+    assert response.json() == {
+        "detail": "Current password is incorrect.",
+    }
+
+    # The existing session must remain valid.
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+
+def test_password_change_rejects_password_reuse(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422
+
+    assert response.json()["detail"] == ("New password must differ from the current password.")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"current_password": TEST_PASSWORD},
+        {"new_password": NEW_PASSWORD},
+        {
+            "current_password": "",
+            "new_password": NEW_PASSWORD,
+        },
+        {
+            "current_password": TEST_PASSWORD,
+            "new_password": "short",
+        },
+        {
+            "current_password": TEST_PASSWORD,
+            "new_password": "a" * 1025,
+        },
+        {
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+            "is_admin": True,
+        },
+    ],
+)
+def test_password_change_rejects_invalid_payload(
+    account_client: tuple[TestClient, Engine],
+    payload: dict,
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json=payload,
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422
+
+
+def test_password_change_requires_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_password_change_rejects_cross_origin_web_request(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers={
+            "Origin": "https://evil.example",
+        },
+    )
+
+    assert response.status_code == 403
+
+    assert response.json()["detail"] == ("Invalid request origin.")
+
+    # A rejected request must not invalidate the current session.
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+
+def test_password_change_updates_login_credentials(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 204
+
+    logout_response = client.post(
+        "/api/v1/auth/logout",
+        headers=ORIGIN,
+    )
+
+    assert logout_response.status_code == 204
+
+    # The previous password must no longer work.
+    old_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert old_login.status_code == 401
+
+    # The new password must work.
+    new_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "login": "goncalo",
+            "password": NEW_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert new_login.status_code == 200
+
+
+def test_web_password_change_revokes_mobile_session(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    mobile_headers = login_mobile(client)
+
+    login_web(client)
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 204
+
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+    mobile_response = client.get(
+        "/api/v1/auth/mobile/me",
+        headers=mobile_headers,
+    )
+
+    assert mobile_response.status_code == 401
+
+
+def test_mobile_password_change_revokes_web_session(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    web_credential = client.cookies.get("beenaround_session")
+
+    assert web_credential is not None
+
+    mobile_headers = login_mobile(client)
+
+    # Remove the Web cookie so the Mobile request is authenticated
+    # exclusively using its Bearer token.
+    client.cookies.clear()
+
+    response = client.post(
+        PASSWORD_URL,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": NEW_PASSWORD,
+        },
+        headers=mobile_headers,
+    )
+
+    assert response.status_code == 204, response.text
+
+    # The Mobile session remains valid.
+    assert (
+        client.get(
+            "/api/v1/auth/mobile/me",
+            headers=mobile_headers,
+        ).status_code
+        == 200
+    )
+
+    # The previously authenticated Web session must be revoked.
+    web_response = client.get(
+        "/api/v1/auth/me",
+        cookies={
+            "beenaround_session": web_credential,
+        },
+    )
+
+    assert web_response.status_code == 401

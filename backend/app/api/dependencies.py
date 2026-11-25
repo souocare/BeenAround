@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
+from app.schemas.account import PasswordChangeRequest
 
 from app.core.access_tokens import AccessTokenService, InvalidAccessTokenError
 from app.core.auth_constants import WEB_SESSION_COOKIE
@@ -16,7 +17,12 @@ from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.services.auth_sessions import AuthSessionService, normalize_datetime
-
+from app.services.password_change import (
+    InvalidCurrentPasswordError,
+    InvalidPasswordChangeSessionError,
+    PasswordReuseError,
+    change_password,
+)
 
 DatabaseSession = Annotated[Session, Depends(get_db)]
 ApplicationSettings = Annotated[Settings, Depends(get_settings)]
@@ -209,7 +215,7 @@ CurrentMobileUser = Annotated[
 ]
 
 
-def get_current_api_user(
+def get_current_api_authentication(
     session: DatabaseSession,
     settings: ApplicationSettings,
     authorization: Annotated[str | None, Header()] = None,
@@ -217,8 +223,8 @@ def get_current_api_user(
         str | None,
         Cookie(alias=WEB_SESSION_COOKIE),
     ] = None,
-) -> User:
-    """Authenticate domain API requests using Web or Mobile credentials."""
+) -> AuthenticatedUser:
+    """Authenticate API requests and preserve the current session."""
 
     if authorization is not None:
         scheme, separator, token = authorization.partition(" ")
@@ -226,19 +232,29 @@ def get_current_api_user(
         if not separator or scheme.lower() != "bearer" or not token.strip():
             raise _unauthorized(bearer=True)
 
-        authentication = _resolve_mobile_authentication(
+        return _resolve_mobile_authentication(
             session=session,
             settings=settings,
             token=token.strip(),
         )
 
-        return authentication.user
-
-    authentication = _resolve_web_authentication(
+    return _resolve_web_authentication(
         session=session,
         settings=settings,
         credential=credential,
     )
+
+
+CurrentApiAuthentication = Annotated[
+    AuthenticatedUser,
+    Depends(get_current_api_authentication),
+]
+
+
+def get_current_api_user(
+    authentication: CurrentApiAuthentication,
+) -> User:
+    """Return the active user from Web or Mobile authentication."""
 
     return authentication.user
 

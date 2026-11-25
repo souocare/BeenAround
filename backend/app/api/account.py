@@ -2,9 +2,15 @@
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from app.api.dependencies import CurrentApiUser, DatabaseSession
-from app.schemas.account import AccountResponse, AccountUpdateRequest
+from app.api.dependencies import CurrentApiUser, DatabaseSession, CurrentApiAuthentication
+from app.schemas.account import AccountResponse, AccountUpdateRequest, PasswordChangeRequest
 from app.services.account import AccountConflictError, update_account
+from app.services.password_change import (
+    InvalidCurrentPasswordError,
+    InvalidPasswordChangeSessionError,
+    PasswordReuseError,
+    change_password,
+)
 
 router = APIRouter(
     prefix="/account",
@@ -54,3 +60,46 @@ def update_my_account(
         ) from error
 
     return AccountResponse.model_validate(updated_user)
+
+
+@router.post(
+    "/me/change-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def change_my_password(
+    data: PasswordChangeRequest,
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+) -> Response:
+    """Change the current user's password and revoke other sessions."""
+
+    try:
+        change_password(
+            session=session,
+            user=authentication.user,
+            auth_session=authentication.auth_session,
+            data=data,
+        )
+
+    except InvalidCurrentPasswordError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        ) from error
+
+    except PasswordReuseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password must differ from the current password.",
+        ) from error
+
+    except InvalidPasswordChangeSessionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        ) from error
+
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Cache-Control": "no-store"},
+    )
