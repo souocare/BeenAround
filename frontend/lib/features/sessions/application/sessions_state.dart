@@ -3,6 +3,8 @@ import '../domain/sessions_failure.dart';
 
 enum SessionsPhase { initial, loading, ready, failure }
 
+enum SessionActionSuccess { revokedSession, revokedOthers }
+
 class SessionsState {
   SessionsState({
     this.phase = SessionsPhase.initial,
@@ -11,6 +13,7 @@ class SessionsState {
     this.revokingSessionId,
     this.revokingOthers = false,
     this.actionFailure,
+    this.actionSuccess,
   }) : sessions = List<AuthSession>.unmodifiable(sessions);
 
   final SessionsPhase phase;
@@ -18,6 +21,9 @@ class SessionsState {
 
   /// Failure while loading the session list.
   final SessionsFailure? failure;
+
+  /// Successful session management operation confirmed by the backend.
+  final SessionActionSuccess? actionSuccess;
 
   /// Session currently being revoked.
   final String? revokingSessionId;

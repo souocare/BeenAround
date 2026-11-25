@@ -399,4 +399,19 @@ void main() {
 
     expect(() => cubit.state.sessions.clear(), throwsUnsupportedError);
   });
+  test('clears previous action success when loading again', () async {
+    repository.onGet = () async => [currentSession, otherSession];
+
+    repository.onRevoke = (_) async {};
+
+    await cubit.loadSessions();
+    await cubit.revokeSession(otherSession.id);
+
+    expect(cubit.state.actionSuccess, SessionActionSuccess.revokedSession);
+
+    await cubit.loadSessions();
+
+    expect(cubit.state.phase, SessionsPhase.ready);
+    expect(cubit.state.actionSuccess, isNull);
+  });
 }

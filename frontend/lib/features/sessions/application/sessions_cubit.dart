@@ -231,7 +231,11 @@ class SessionsCubit extends Cubit<SessionsState> {
           .toList(growable: false);
 
       emit(
-        SessionsState(phase: SessionsPhase.ready, sessions: remainingSessions),
+        SessionsState(
+          phase: SessionsPhase.ready,
+          sessions: remainingSessions,
+          actionSuccess: SessionActionSuccess.revokedSession,
+        ),
       );
     } on SessionsException catch (error) {
       if (!_isCurrent(
@@ -314,7 +318,11 @@ class SessionsCubit extends Cubit<SessionsState> {
           .toList(growable: false);
 
       emit(
-        SessionsState(phase: SessionsPhase.ready, sessions: currentSessions),
+        SessionsState(
+          phase: SessionsPhase.ready,
+          sessions: currentSessions,
+          actionSuccess: SessionActionSuccess.revokedOthers,
+        ),
       );
     } on SessionsException catch (error) {
       if (!_isCurrent(
