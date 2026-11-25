@@ -496,4 +496,202 @@ void main() {
       'https://travel.example.com/public/resource',
     );
   });
+  test('Web protected 401 invalidates the current session', () async {
+    var requests = 0;
+
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (_) {
+        requests++;
+
+        return jsonResponse({'detail': 'Unauthorized'}, statusCode: 401);
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+
+    await expectLater(
+      client.dio.get<Map<String, dynamic>>('trips'),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.response?.statusCode,
+          'statusCode',
+          401,
+        ),
+      ),
+    );
+
+    expect(requests, 1);
+    expect(repository.refreshCalls, 0);
+
+    expect(cubit.state.phase, AuthPhase.unauthenticated);
+    expect(cubit.state.user, isNull);
+    expect(cubit.accessToken, isNull);
+
+    expect(cubit.sessionGeneration, greaterThan(generation));
+  });
+  test('Web 401 from previous login does not invalidate new session', () async {
+    final pendingResponse = Completer<ResponseBody>();
+    final requestStarted = Completer<void>();
+
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (_) {
+        if (!requestStarted.isCompleted) {
+          requestStarted.complete();
+        }
+
+        return pendingResponse.future;
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final oldGeneration = cubit.sessionGeneration;
+
+    // Start a request belonging to session A.
+    final request = client.dio.get<Map<String, dynamic>>('trips');
+
+    await requestStarted.future;
+
+    // Start a new authenticated session.
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final newGeneration = cubit.sessionGeneration;
+
+    expect(newGeneration, greaterThan(oldGeneration));
+
+    // The old request now receives HTTP 401.
+    pendingResponse.complete(
+      jsonResponse({'detail': 'Unauthorized'}, statusCode: 401),
+    );
+
+    await expectLater(request, throwsA(isA<DioException>()));
+
+    // Session B must remain authenticated.
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.state.user?.id, testUser.id);
+    expect(cubit.sessionGeneration, newGeneration);
+
+    expect(repository.refreshCalls, 0);
+  });
+  test('Web login 401 does not invalidate current authentication', () async {
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (options) {
+        expect(options.uri.path, '/api/v1/auth/login');
+
+        return jsonResponse({'detail': 'Invalid credentials'}, statusCode: 401);
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    await expectLater(
+      client.dio.post<Map<String, dynamic>>(
+        'auth/login',
+        data: {'login': 'invalid', 'password': 'invalid'},
+      ),
+      throwsA(isA<DioException>()),
+    );
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.sessionGeneration, generation);
+  });
+  test('Web external 401 does not invalidate authentication', () async {
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (options) {
+        expect(options.uri.host, 'external.example.com');
+
+        return jsonResponse({'detail': 'Unauthorized'}, statusCode: 401);
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    await expectLater(
+      client.dio.get<Map<String, dynamic>>(
+        'https://external.example.com/resource',
+      ),
+      throwsA(isA<DioException>()),
+    );
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.sessionGeneration, generation);
+  });
+  test('Web server error does not invalidate authentication', () async {
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (_) {
+        return jsonResponse({
+          'detail': 'Internal Server Error',
+        }, statusCode: 500);
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    await expectLater(
+      client.dio.get<Map<String, dynamic>>('trips'),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.response?.statusCode,
+          'statusCode',
+          500,
+        ),
+      ),
+    );
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.sessionGeneration, generation);
+  });
+  test('Web successful protected request preserves authentication', () async {
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (options) {
+        expect(options.uri.path, '/api/v1/trips');
+
+        // Web must not attach Bearer credentials.
+        expect(options.headers.containsKey('Authorization'), isFalse);
+
+        return jsonResponse({'items': []});
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    final response = await client.dio.get<Map<String, dynamic>>('trips');
+
+    expect(response.statusCode, 200);
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.sessionGeneration, generation);
+
+    expect(repository.refreshCalls, 0);
+  });
 }

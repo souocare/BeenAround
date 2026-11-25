@@ -50,13 +50,24 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    // Web authentication uses HttpOnly cookies.
-    // Authentication endpoints manage their own credentials.
-    if (_isWeb || !_isBeenAroundApiRequest(options) || _isExcluded(options)) {
+    // Never modify authentication for external services or
+    // authentication endpoints.
+    if (!_isBeenAroundApiRequest(options) || _isExcluded(options)) {
       handler.next(options);
       return;
     }
-
+    if (_isWeb) {
+      // Web uses HttpOnly cookies, so no Authorization header is needed.
+      //
+      // Associate protected requests with the authentication generation
+      // that initiated them. This prevents stale HTTP 401 responses
+      // from invalidating a newer login.
+      if (_authCubit.state.isAuthenticated) {
+        options.extra[_generationKey] = _authCubit.sessionGeneration;
+      }
+      handler.next(options);
+      return;
+    }
     // A retried request already contains its intended authorization.
     // Never replace it with credentials from a different session.
     if (options.extra[_retryKey] == true) {
@@ -78,10 +89,7 @@ class AuthInterceptor extends Interceptor {
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     final options = err.requestOptions;
 
-    // Web authentication is handled through session cookies.
-    // Only HTTP 401 responses from protected endpoints are relevant.
-    if (_isWeb ||
-        err.response?.statusCode != 401 ||
+    if (err.response?.statusCode != 401 ||
         !_isBeenAroundApiRequest(options) ||
         _isExcluded(options)) {
       handler.next(err);
@@ -90,9 +98,20 @@ class AuthInterceptor extends Interceptor {
 
     final generation = options.extra[_generationKey];
 
-    // Requests without a known session must not trigger refresh.
-    // Responses from older sessions must not affect newer sessions.
+    // A response must only affect the authentication session
+    // that initiated the request.
     if (generation is! int || generation != _authCubit.sessionGeneration) {
+      handler.next(err);
+      return;
+    }
+
+    if (_isWeb) {
+      // A protected endpoint rejected the current cookie session.
+      // Web sessions do not use refresh tokens.
+      if (_authCubit.state.isAuthenticated) {
+        await _authCubit.invalidateSession(expectedGeneration: generation);
+      }
+
       handler.next(err);
       return;
     }
