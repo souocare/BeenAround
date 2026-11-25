@@ -22,6 +22,7 @@ from app.models import (
     trip_flight,  # noqa: F401
     user,  # noqa: F401
     wishlist_entry,  # noqa: F401
+    user_preferences,  # noqa: F401
 )
 
 config = context.config

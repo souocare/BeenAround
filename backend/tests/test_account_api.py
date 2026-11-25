@@ -15,12 +15,20 @@ from app.db.base import Base
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
 from app.models.user import User
+from app.models.user_preferences import UserPreferences
 
 
 BASE_URL = "/api/v1/account/me"
 TEST_PASSWORD = "correct-password-123"
 PASSWORD_URL = "/api/v1/account/me/change-password"
 NEW_PASSWORD = "updated-password-456"
+PREFERENCES_URL = "/api/v1/account/preferences"
+
+DEFAULT_PREFERENCES = {
+    "appearance": "dark",
+    "language": "en",
+    "distance_unit": "km",
+}
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -791,3 +799,318 @@ def test_mobile_password_change_revokes_web_session(
     )
 
     assert web_response.status_code == 401
+
+
+def test_get_preferences_requires_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    response = client.get(PREFERENCES_URL)
+
+    assert response.status_code == 401
+
+
+def test_get_preferences_returns_defaults_without_creating_row(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    response = client.get(PREFERENCES_URL)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == DEFAULT_PREFERENCES
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        assert session.query(UserPreferences).count() == 0
+
+
+def test_get_preferences_with_mobile_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    headers = login_mobile(client)
+
+    response = client.get(
+        PREFERENCES_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == DEFAULT_PREFERENCES
+
+
+def test_patch_preferences_creates_persisted_preferences(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={
+            "appearance": "light",
+            "distance_unit": "mi",
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json() == {
+        "appearance": "light",
+        "language": "en",
+        "distance_unit": "mi",
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+
+        preferences = session.get(UserPreferences, user.id)
+
+        assert preferences is not None
+        assert preferences.appearance.value == "light"
+        assert preferences.distance_unit.value == "mi"
+
+
+def test_patch_preferences_preserves_omitted_fields(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    first = client.patch(
+        PREFERENCES_URL,
+        json={
+            "appearance": "light",
+            "distance_unit": "mi",
+        },
+        headers=ORIGIN,
+    )
+
+    assert first.status_code == 200
+
+    second = client.patch(
+        PREFERENCES_URL,
+        json={"appearance": "system"},
+        headers=ORIGIN,
+    )
+
+    assert second.status_code == 200
+
+    assert second.json() == {
+        "appearance": "system",
+        "language": "en",
+        "distance_unit": "mi",
+    }
+
+    get_response = client.get(PREFERENCES_URL)
+
+    assert get_response.status_code == 200
+    assert get_response.json() == second.json()
+
+
+def test_empty_preferences_patch_does_not_create_row(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == DEFAULT_PREFERENCES
+
+    with Session(engine) as session:
+        assert session.query(UserPreferences).count() == 0
+
+
+def test_patch_preferences_with_mobile_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    headers = login_mobile(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={"distance_unit": "mi"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json() == {
+        "appearance": "dark",
+        "language": "en",
+        "distance_unit": "mi",
+    }
+
+    get_response = client.get(
+        PREFERENCES_URL,
+        headers=headers,
+    )
+
+    assert get_response.status_code == 200
+    assert get_response.json() == response.json()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"appearance": "auto"},
+        {"appearance": "invalid"},
+        {"language": "pt"},
+        {"language": "fr"},
+        {"distance_unit": "miles"},
+        {"distance_unit": "meters"},
+        {"appearance": None},
+        {"language": None},
+        {"distance_unit": None},
+        {"unknown": "value"},
+        {"user_id": "another-user"},
+    ],
+)
+def test_patch_preferences_rejects_invalid_payload(
+    account_client: tuple[TestClient, Engine],
+    payload: dict,
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json=payload,
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422, response.text
+
+    preferences = client.get(PREFERENCES_URL)
+
+    assert preferences.status_code == 200
+    assert preferences.json() == DEFAULT_PREFERENCES
+
+
+def test_patch_preferences_requires_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={"appearance": "light"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 401
+
+
+def test_patch_preferences_rejects_cross_origin_web_request(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={"appearance": "light"},
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403
+
+    assert response.json()["detail"] == "Invalid request origin."
+
+    preferences = client.get(PREFERENCES_URL)
+
+    assert preferences.status_code == 200
+    assert preferences.json() == DEFAULT_PREFERENCES
+
+
+def test_preferences_are_isolated_between_authenticated_users(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    # Authenticate as User A.
+    login_web(client, username="goncalo")
+
+    first_update = client.patch(
+        PREFERENCES_URL,
+        json={
+            "appearance": "light",
+            "distance_unit": "mi",
+        },
+        headers=ORIGIN,
+    )
+
+    assert first_update.status_code == 200
+
+    # End User A's session.
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers=ORIGIN,
+    )
+
+    assert logout.status_code == 204
+
+    # Authenticate as User B.
+    login_web(client, username="anotheruser")
+
+    second_preferences = client.get(PREFERENCES_URL)
+
+    assert second_preferences.status_code == 200
+    assert second_preferences.json() == DEFAULT_PREFERENCES
+
+    # User B changes their preferences.
+    second_update = client.patch(
+        PREFERENCES_URL,
+        json={"appearance": "system"},
+        headers=ORIGIN,
+    )
+
+    assert second_update.status_code == 200
+
+    assert second_update.json() == {
+        "appearance": "system",
+        "language": "en",
+        "distance_unit": "km",
+    }
+
+    # Return to User A.
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers=ORIGIN,
+    )
+
+    assert logout.status_code == 204
+
+    login_web(client, username="goncalo")
+
+    first_preferences = client.get(PREFERENCES_URL)
+
+    assert first_preferences.status_code == 200
+
+    assert first_preferences.json() == {
+        "appearance": "light",
+        "language": "en",
+        "distance_unit": "mi",
+    }

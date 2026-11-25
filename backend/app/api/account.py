@@ -11,6 +11,12 @@ from app.services.password_change import (
     PasswordReuseError,
     change_password,
 )
+from app.repositories.user_preferences import UserPreferencesRepository
+from app.schemas.preferences import (
+    UserPreferencesResponse,
+    UserPreferencesUpdateRequest,
+)
+from app.services.user_preferences import UserPreferencesService
 
 router = APIRouter(
     prefix="/account",
@@ -103,3 +109,55 @@ def change_my_password(
         status_code=status.HTTP_204_NO_CONTENT,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+)
+def get_my_preferences(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> UserPreferencesResponse:
+    """Return the authenticated user's effective preferences."""
+
+    service = UserPreferencesService(
+        session=session,
+        repository=UserPreferencesRepository(session),
+    )
+
+    preferences = service.get_preferences(
+        user_id=user.id,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return UserPreferencesResponse.model_validate(preferences)
+
+
+@router.patch(
+    "/preferences",
+    response_model=UserPreferencesResponse,
+)
+def update_my_preferences(
+    data: UserPreferencesUpdateRequest,
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> UserPreferencesResponse:
+    """Update the authenticated user's preferences."""
+
+    service = UserPreferencesService(
+        session=session,
+        repository=UserPreferencesRepository(session),
+    )
+
+    preferences = service.update_preferences(
+        user_id=user.id,
+        changes=data.changes(),
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return UserPreferencesResponse.model_validate(preferences)
