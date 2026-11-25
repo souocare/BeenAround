@@ -4,6 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../application/sessions_cubit.dart';
 import '../../application/sessions_state.dart';
 import '../../domain/auth_session.dart';
+import '../widgets/session_card.dart';
+import '../widgets/session_revocation_dialog.dart';
+import '../../../auth/application/auth_cubit.dart';
 
 class ActiveSessionsPage extends StatelessWidget {
   const ActiveSessionsPage({super.key});
@@ -65,6 +68,65 @@ class _SessionsContent extends StatelessWidget {
 
   final SessionsState state;
 
+  Future<void> _confirmRevokeSession(
+    BuildContext context,
+    AuthSession session,
+  ) async {
+    if (session.isCurrent) return;
+
+    final cubit = context.read<SessionsCubit>();
+    final authCubit = context.read<AuthCubit>();
+
+    final sessionGeneration = authCubit.sessionGeneration;
+    final userId = authCubit.state.user?.id;
+
+    if (!authCubit.state.isAuthenticated || userId == null) {
+      return;
+    }
+
+    final confirmed = await showSessionRevocationDialog(
+      context,
+      scope: SessionRevocationScope.individual,
+    );
+
+    if (!confirmed || !context.mounted) return;
+
+    if (authCubit.sessionGeneration != sessionGeneration ||
+        !authCubit.state.isAuthenticated ||
+        authCubit.state.user?.id != userId) {
+      return;
+    }
+
+    await cubit.revokeSession(session.id);
+  }
+
+  Future<void> _confirmRevokeOthers(BuildContext context) async {
+    final cubit = context.read<SessionsCubit>();
+    final authCubit = context.read<AuthCubit>();
+
+    final sessionGeneration = authCubit.sessionGeneration;
+    final userId = authCubit.state.user?.id;
+
+    if (!authCubit.state.isAuthenticated || userId == null) {
+      return;
+    }
+
+    final confirmed = await showSessionRevocationDialog(
+      context,
+      scope: SessionRevocationScope.allOthers,
+    );
+
+    if (!confirmed || !context.mounted) return;
+
+    if (authCubit.sessionGeneration != sessionGeneration ||
+        !authCubit.state.isAuthenticated ||
+        authCubit.state.user?.id != userId) {
+      return;
+    }
+
+    await cubit.revokeAllOtherSessions();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -124,7 +186,7 @@ class _SessionsContent extends StatelessWidget {
           const SizedBox(height: 12),
 
           if (currentSession != null)
-            _SessionCard(session: currentSession)
+            SessionCard(session: currentSession)
           else
             const _EmptyCurrentSession(),
 
@@ -151,9 +213,36 @@ class _SessionsContent extends StatelessWidget {
             ...otherSessions.map(
               (session) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: _SessionCard(session: session),
+                child: SessionCard(
+                  session: session,
+                  isRevoking: state.revokingSessionId == session.id,
+                  actionsEnabled: !state.isLoading && !state.isRevoking,
+                  onRevoke: () => _confirmRevokeSession(context, session),
+                ),
               ),
             ),
+          if (otherSessions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+
+            OutlinedButton.icon(
+              onPressed: state.isLoading || state.isRevoking
+                  ? null
+                  : () => _confirmRevokeOthers(context),
+              icon: state.revokingOthers
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.logout_outlined),
+              label: Text(
+                state.revokingOthers
+                    ? 'Signing Out Other Sessions...'
+                    : 'Sign Out Other Sessions',
+              ),
+              style: OutlinedButton.styleFrom(foregroundColor: colors.error),
+            ),
+          ],
 
           const SizedBox(height: 24),
 
@@ -203,163 +292,6 @@ class _SectionHeading extends StatelessWidget {
         fontWeight: FontWeight.w600,
         letterSpacing: 1.1,
       ),
-    );
-  }
-}
-
-class _SessionCard extends StatelessWidget {
-  const _SessionCard({required this.session});
-
-  final AuthSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    final isWeb = session.type == AuthSessionType.web;
-
-    return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    isWeb
-                        ? Icons.language_outlined
-                        : Icons.phone_iphone_outlined,
-                    color: colors.primary,
-                  ),
-                ),
-
-                const SizedBox(width: 14),
-
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isWeb ? 'Web Browser' : 'Mobile App',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-
-                      if (session.isCurrent) ...[
-                        const SizedBox(height: 4),
-
-                        Text(
-                          'This session',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                if (session.isCurrent)
-                  Icon(
-                    Icons.check_circle_outline,
-                    color: colors.primary,
-                    size: 22,
-                  ),
-              ],
-            ),
-
-            const SizedBox(height: 20),
-
-            _SessionDetailRow(
-              label: 'Signed in',
-              value: _formatDate(session.createdAt),
-            ),
-
-            const SizedBox(height: 12),
-
-            _SessionDetailRow(
-              label: 'Last recorded activity',
-              value: session.lastUsedAt == null
-                  ? 'Not available'
-                  : _formatDate(session.lastUsedAt!),
-            ),
-
-            const SizedBox(height: 12),
-
-            _SessionDetailRow(
-              label: 'Expires',
-              value: _formatDate(session.expiresAt),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date) {
-    final local = date.toLocal();
-
-    final day = local.day.toString().padLeft(2, '0');
-    final month = local.month.toString().padLeft(2, '0');
-
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-
-    return '$day/$month/${local.year} $hour:$minute';
-  }
-}
-
-class _SessionDetailRow extends StatelessWidget {
-  const _SessionDetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 2,
-          child: Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-
-        const SizedBox(width: 12),
-
-        Expanded(
-          flex: 3,
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
