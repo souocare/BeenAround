@@ -11,34 +11,13 @@ import '../widgets/theme_option.dart';
 import '../../../statistics/domain/statistics_repository.dart';
 import '../../application/profile_statistics_cubit.dart';
 import '../widgets/profile_statistics.dart';
-import '../../../account/application/account_cubit.dart';
-import '../../../account/domain/account_repository.dart';
-import '../../../account/presentation/pages/personal_information_page.dart';
-import '../../../auth/application/auth_cubit.dart';
+import '../../../account/presentation/navigation/open_personal_information.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({required this.user, required this.onLogout, super.key});
 
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
-
-  void _openPersonalInformation(BuildContext context) {
-    final repository = context.read<AccountRepository>();
-    final authCubit = context.read<AuthCubit>();
-
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) {
-          return BlocProvider(
-            create: (_) =>
-                AccountCubit(repository: repository, authCubit: authCubit)
-                  ..loadAccount(),
-            child: const PersonalInformationPage(),
-          );
-        },
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +52,7 @@ class ProfilePage extends StatelessWidget {
                       icon: Icons.person_outline,
                       title: 'Personal Information',
                       subtitle: 'Manage your account details.',
-                      onTap: () => _openPersonalInformation(context),
+                      onTap: () => openPersonalInformation(context),
                     ),
                     const ProfileSettingsTile(
                       icon: Icons.lock_outline,
