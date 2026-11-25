@@ -346,29 +346,16 @@ def revoke_all_other_sessions(
     )
 
     try:
-        revoked = service.revoke_other_session(
+        service.revoke_all_other_sessions(
             user_id=authentication.user.id,
             current_session_id=authentication.auth_session.id,
-            target_session_id=session_id,
         )
-
-    except CurrentSessionRevocationError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Use Sign Out to end the current session.",
-        ) from error
 
     except InvalidSessionManagementError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
         ) from error
-
-    if not revoked:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found.",
-        )
 
 
 @router.delete(
@@ -399,6 +386,12 @@ def revoke_session(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Use Sign Out to end the current session.",
+        ) from error
+
+    except InvalidSessionManagementError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
         ) from error
 
     if not revoked:
