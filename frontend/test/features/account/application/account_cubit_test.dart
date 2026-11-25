@@ -1,0 +1,271 @@
+import 'dart:async';
+
+import 'package:beenaround/features/account/application/account_cubit.dart';
+import 'package:beenaround/features/account/application/account_state.dart';
+import 'package:beenaround/features/account/domain/account.dart';
+import 'package:beenaround/features/account/domain/account_repository.dart';
+import 'package:beenaround/features/account/domain/account_update.dart';
+import 'package:beenaround/features/auth/application/auth_cubit.dart';
+import 'package:beenaround/features/auth/data/login_repository.dart';
+import 'package:beenaround/features/auth/data/session_repository.dart';
+import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/auth/domain/mobile_session.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const testUser = AuthenticatedUser(
+  id: 'user-1',
+  username: 'goncalo',
+  displayName: 'Gonçalo',
+  isAdmin: false,
+);
+
+const testAccount = Account(
+  id: 'user-1',
+  username: 'goncalo',
+  displayName: 'Gonçalo',
+  email: 'goncalo@example.com',
+  isAdmin: false,
+);
+
+class FakeAccountRepository implements AccountRepository {
+  Future<Account> Function()? onGet;
+  Future<Account> Function(AccountUpdate update)? onUpdate;
+
+  int getCalls = 0;
+  int updateCalls = 0;
+
+  @override
+  Future<Account> getAccount() {
+    getCalls++;
+
+    final handler = onGet;
+
+    if (handler == null) {
+      throw UnimplementedError('Get handler not configured.');
+    }
+
+    return handler();
+  }
+
+  @override
+  Future<Account> updateAccount(AccountUpdate update) {
+    updateCalls++;
+
+    final handler = onUpdate;
+
+    if (handler == null) {
+      throw UnimplementedError('Update handler not configured.');
+    }
+
+    return handler(update);
+  }
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) {
+    throw UnimplementedError('Password change is not tested here.');
+  }
+}
+
+class FakeSessionRepository implements SessionRepository {
+  @override
+  Future<AuthenticatedUser> getCurrentUser({String? accessToken}) async {
+    return testUser;
+  }
+
+  @override
+  Future<MobileSession> refreshMobileSession(String refreshToken) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> logout({String? refreshToken}) async {}
+}
+
+void main() {
+  late FakeAccountRepository repository;
+  late AuthCubit authCubit;
+  late AccountCubit cubit;
+
+  setUp(() async {
+    repository = FakeAccountRepository();
+
+    authCubit = AuthCubit(
+      sessionRepository: FakeSessionRepository(),
+      tokenStorage: null,
+      isWeb: true,
+    );
+
+    await authCubit.acceptLogin(const LoginResult(user: testUser));
+
+    cubit = AccountCubit(repository: repository, authCubit: authCubit);
+  });
+
+  tearDown(() async {
+    await cubit.close();
+    await authCubit.close();
+  });
+
+  test('starts without personal account data', () {
+    expect(cubit.state.phase, AccountPhase.initial);
+    expect(cubit.state.account, isNull);
+  });
+
+  test('loads account successfully', () async {
+    repository.onGet = () async => testAccount;
+
+    await cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.ready);
+    expect(cubit.state.account?.username, 'goncalo');
+    expect(cubit.state.account?.email, 'goncalo@example.com');
+    expect(repository.getCalls, 1);
+  });
+
+  test('preserves existing account when refresh fails', () async {
+    var calls = 0;
+
+    repository.onGet = () async {
+      calls++;
+
+      if (calls == 1) {
+        return testAccount;
+      }
+
+      throw const AccountException(AccountFailure.unavailable);
+    };
+
+    await cubit.loadAccount();
+    await cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.failure);
+    expect(cubit.state.account, testAccount);
+    expect(cubit.state.failure, AccountFailure.unavailable);
+  });
+
+  test('updates account successfully', () async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (update) async {
+      expect(update.toJson(), {'display_name': 'Updated Name'});
+
+      return const Account(
+        id: 'user-1',
+        username: 'goncalo',
+        displayName: 'Updated Name',
+        email: 'goncalo@example.com',
+        isAdmin: false,
+      );
+    };
+
+    await cubit.loadAccount();
+
+    await cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('Updated Name')),
+    );
+
+    expect(cubit.state.phase, AccountPhase.ready);
+    expect(cubit.state.account?.displayName, 'Updated Name');
+    expect(repository.updateCalls, 1);
+  });
+
+  test('preserves account and conflict field when save fails', () async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (_) async {
+      throw const AccountException(AccountFailure.conflict, field: 'username');
+    };
+
+    await cubit.loadAccount();
+
+    await cubit.updateAccount(
+      const AccountUpdate(username: AccountFieldUpdate.set('taken')),
+    );
+
+    expect(cubit.state.phase, AccountPhase.failure);
+    expect(cubit.state.account, testAccount);
+    expect(cubit.state.failure, AccountFailure.conflict);
+    expect(cubit.state.conflictField, 'username');
+  });
+
+  test('does not update before loading an account', () async {
+    await cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('Updated')),
+    );
+
+    expect(repository.updateCalls, 0);
+    expect(cubit.state.account, isNull);
+  });
+
+  test('rejects mismatched account identity', () async {
+    repository.onGet = () async {
+      return const Account(
+        id: 'different-user',
+        username: 'another',
+        displayName: 'Another User',
+        email: 'another@example.com',
+        isAdmin: false,
+      );
+    };
+
+    await cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.failure);
+    expect(cubit.state.account, isNull);
+    expect(cubit.state.failure, AccountFailure.unexpected);
+  });
+
+  test('does not apply an old response after logout', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () => pending.future;
+
+    final loadFuture = cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.loading);
+
+    await authCubit.logout();
+
+    pending.complete(testAccount);
+    await loadFuture;
+
+    expect(cubit.state.account, isNull);
+    expect(cubit.state.phase, AccountPhase.initial);
+  });
+
+  test('does not allow concurrent updates', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () async => testAccount;
+    repository.onUpdate = (_) => pending.future;
+
+    await cubit.loadAccount();
+
+    final firstUpdate = cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('First')),
+    );
+
+    await cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('Second')),
+    );
+
+    expect(repository.updateCalls, 1);
+    expect(cubit.state.phase, AccountPhase.saving);
+
+    pending.complete(
+      const Account(
+        id: 'user-1',
+        username: 'goncalo',
+        displayName: 'First',
+        email: 'goncalo@example.com',
+        isAdmin: false,
+      ),
+    );
+
+    await firstUpdate;
+
+    expect(cubit.state.account?.displayName, 'First');
+  });
+}
