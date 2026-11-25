@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../application/account_cubit.dart';
 import '../../application/account_state.dart';
 import '../../domain/account.dart';
+import '../widgets/personal_information_editor.dart';
 
 class PersonalInformationPage extends StatelessWidget {
   const PersonalInformationPage({super.key});
@@ -54,7 +55,7 @@ class PersonalInformationPage extends StatelessWidget {
   }
 }
 
-class _AccountDetails extends StatelessWidget {
+class _AccountDetails extends StatefulWidget {
   const _AccountDetails({
     required this.account,
     required this.isRefreshing,
@@ -68,57 +69,90 @@ class _AccountDetails extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
+  State<_AccountDetails> createState() => _AccountDetailsState();
+}
+
+class _AccountDetailsState extends State<_AccountDetails> {
+  bool _isEditing = false;
+
+  void _startEditing() {
+    setState(() {
+      _isEditing = true;
+    });
+  }
+
+  void _stopEditing() {
+    setState(() {
+      _isEditing = false;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Your account',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w700,
+      child: _isEditing
+          ? PersonalInformationEditor(
+              account: widget.account,
+              onCancel: _stopEditing,
+              onSaved: _stopEditing,
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Your account',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  'Review the personal information associated '
+                  'with your BeenAround account.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+
+                _AccountInformationCard(account: widget.account),
+
+                if (widget.isRefreshing) ...[
+                  const SizedBox(height: 20),
+                  const LinearProgressIndicator(),
+                ],
+
+                if (widget.hasRefreshError) ...[
+                  const SizedBox(height: 20),
+                  _AccountRefreshError(onRetry: widget.onRetry),
+                ],
+
+                const SizedBox(height: 28),
+
+                FilledButton.icon(
+                  onPressed: widget.isRefreshing ? null : _startEditing,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit Information'),
+                ),
+
+                const SizedBox(height: 24),
+
+                Text(
+                  'Your account information is private and '
+                  'is not included in your public travel history.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-          ),
-
-          const SizedBox(height: 8),
-
-          Text(
-            'Review the personal information associated '
-            'with your BeenAround account.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-
-          const SizedBox(height: 32),
-
-          _AccountInformationCard(account: account),
-
-          if (isRefreshing) ...[
-            const SizedBox(height: 20),
-            const LinearProgressIndicator(),
-          ],
-
-          if (hasRefreshError) ...[
-            const SizedBox(height: 20),
-            _AccountRefreshError(onRetry: onRetry),
-          ],
-
-          const SizedBox(height: 24),
-
-          Text(
-            'Your account information is private and '
-            'is not included in your public travel history.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

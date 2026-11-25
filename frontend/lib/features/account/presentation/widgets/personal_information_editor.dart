@@ -1,0 +1,316 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../application/account_cubit.dart';
+import '../../application/account_state.dart';
+import '../../domain/account.dart';
+import '../../domain/account_repository.dart';
+import '../../domain/account_update.dart';
+
+class PersonalInformationEditor extends StatefulWidget {
+  const PersonalInformationEditor({
+    required this.account,
+    required this.onCancel,
+    required this.onSaved,
+    super.key,
+  });
+
+  final Account account;
+  final VoidCallback onCancel;
+  final VoidCallback onSaved;
+
+  @override
+  State<PersonalInformationEditor> createState() =>
+      _PersonalInformationEditorState();
+}
+
+class _PersonalInformationEditorState extends State<PersonalInformationEditor> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _usernameController;
+  late final TextEditingController _displayNameController;
+  late final TextEditingController _emailController;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _usernameController = TextEditingController(text: widget.account.username);
+
+    _displayNameController = TextEditingController(
+      text: widget.account.displayName ?? '',
+    );
+
+    _emailController = TextEditingController(text: widget.account.email ?? '');
+
+    _usernameController.addListener(_onFieldChanged);
+    _displayNameController.addListener(_onFieldChanged);
+    _emailController.addListener(_onFieldChanged);
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _displayNameController.dispose();
+    _emailController.dispose();
+
+    super.dispose();
+  }
+
+  void _onFieldChanged() {
+    if (!mounted) return;
+
+    setState(() {});
+  }
+
+  String get _username => _usernameController.text.trim();
+
+  String get _displayName => _displayNameController.text.trim();
+
+  String get _email => _emailController.text.trim();
+
+  String get _originalDisplayName => widget.account.displayName ?? '';
+
+  String get _originalEmail => widget.account.email ?? '';
+
+  bool get _hasChanges {
+    return _username != widget.account.username ||
+        _displayName != _originalDisplayName ||
+        _email != _originalEmail;
+  }
+
+  AccountUpdate _buildUpdate() {
+    final usernameUpdate = _username != widget.account.username
+        ? AccountFieldUpdate<String>.set(_username)
+        : const AccountFieldUpdate<String>.unchanged();
+
+    final displayNameUpdate = _displayName == _originalDisplayName
+        ? const AccountFieldUpdate<String>.unchanged()
+        : _displayName.isEmpty
+        ? const AccountFieldUpdate<String>.clear()
+        : AccountFieldUpdate<String>.set(_displayName);
+
+    final emailUpdate = _email == _originalEmail
+        ? const AccountFieldUpdate<String>.unchanged()
+        : _email.isEmpty
+        ? const AccountFieldUpdate<String>.clear()
+        : AccountFieldUpdate<String>.set(_email);
+
+    return AccountUpdate(
+      username: usernameUpdate,
+      displayName: displayNameUpdate,
+      email: emailUpdate,
+    );
+  }
+
+  Future<void> _save() async {
+    if (!_hasChanges) return;
+
+    final cubit = context.read<AccountCubit>();
+
+    if (cubit.state.isSaving) return;
+
+    if (!_formKey.currentState!.validate()) return;
+
+    final update = _buildUpdate();
+
+    await cubit.updateAccount(update);
+
+    if (!mounted) return;
+
+    final state = cubit.state;
+
+    if (state.phase == AccountPhase.ready &&
+        state.account?.id == widget.account.id) {
+      widget.onSaved();
+    }
+  }
+
+  String? _validateUsername(String? value) {
+    final username = value?.trim() ?? '';
+
+    if (username.isEmpty) {
+      return 'Username is required.';
+    }
+
+    if (username.length < 3) {
+      return 'Username must contain at least 3 characters.';
+    }
+
+    if (username.length > 32) {
+      return 'Username cannot exceed 32 characters.';
+    }
+
+    return null;
+  }
+
+  String? _validateDisplayName(String? value) {
+    final displayName = value?.trim() ?? '';
+
+    if (displayName.length > 100) {
+      return 'Display name cannot exceed 100 characters.';
+    }
+
+    return null;
+  }
+
+  String? _validateEmail(String? value) {
+    final email = value?.trim() ?? '';
+
+    if (email.isEmpty) return null;
+
+    if (email.length > 320) {
+      return 'Email cannot exceed 320 characters.';
+    }
+
+    final atIndex = email.indexOf('@');
+
+    if (atIndex <= 0 || atIndex == email.length - 1 || email.contains(' ')) {
+      return 'Enter a valid email address.';
+    }
+
+    return null;
+  }
+
+  String _failureMessage(AccountFailure? failure) {
+    return switch (failure) {
+      AccountFailure.conflict => 'This username or email is already in use.',
+      AccountFailure.validation => 'Please review the information entered.',
+      AccountFailure.unauthorized => 'Your session is no longer valid.',
+      AccountFailure.unavailable =>
+        'Unable to connect to the server. Please try again.',
+      _ => 'Unable to save your changes. Please try again.',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return BlocBuilder<AccountCubit, AccountState>(
+      builder: (context, state) {
+        final isSaving = state.isSaving;
+
+        return Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Edit information',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              Text(
+                'Update the personal information associated '
+                'with your BeenAround account.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+
+              const SizedBox(height: 28),
+
+              TextFormField(
+                controller: _usernameController,
+                enabled: !isSaving,
+                textInputAction: TextInputAction.next,
+                maxLength: 32,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                decoration: InputDecoration(
+                  labelText: 'Username',
+                  prefixIcon: const Icon(Icons.alternate_email),
+                  border: const OutlineInputBorder(),
+                  errorText: state.hasError && state.conflictField == 'username'
+                      ? 'This username is already in use.'
+                      : null,
+                ),
+                validator: _validateUsername,
+              ),
+
+              const SizedBox(height: 12),
+
+              TextFormField(
+                controller: _displayNameController,
+                enabled: !isSaving,
+                textInputAction: TextInputAction.next,
+                maxLength: 100,
+                decoration: const InputDecoration(
+                  labelText: 'Display Name',
+                  helperText: 'Optional',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: _validateDisplayName,
+              ),
+
+              const SizedBox(height: 12),
+
+              TextFormField(
+                controller: _emailController,
+                enabled: !isSaving,
+                textInputAction: TextInputAction.done,
+                keyboardType: TextInputType.emailAddress,
+                maxLength: 320,
+                decoration: InputDecoration(
+                  labelText: 'Email Address',
+                  helperText: 'Optional',
+                  prefixIcon: const Icon(Icons.mail_outline),
+                  border: const OutlineInputBorder(),
+                  errorText: state.hasError && state.conflictField == 'email'
+                      ? 'This email address is already in use.'
+                      : null,
+                ),
+                validator: _validateEmail,
+              ),
+
+              if (state.hasError) ...[
+                const SizedBox(height: 12),
+
+                Text(
+                  _failureMessage(state.failure),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.error,
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 28),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: isSaving ? null : widget.onCancel,
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+
+                  const SizedBox(width: 12),
+
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: isSaving || !_hasChanges ? null : _save,
+                      child: isSaving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Save Changes'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

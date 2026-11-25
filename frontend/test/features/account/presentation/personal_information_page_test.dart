@@ -33,6 +33,8 @@ class FakeAccountRepository implements AccountRepository {
   Future<Account> Function()? onGet;
 
   int getCalls = 0;
+  Future<Account> Function(AccountUpdate update)? onUpdate;
+  int updateCalls = 0;
 
   @override
   Future<Account> getAccount() {
@@ -42,7 +44,15 @@ class FakeAccountRepository implements AccountRepository {
 
   @override
   Future<Account> updateAccount(AccountUpdate update) {
-    throw UnimplementedError();
+    updateCalls++;
+
+    final handler = onUpdate;
+
+    if (handler == null) {
+      throw UnimplementedError('Update handler not configured.');
+    }
+
+    return handler(update);
   }
 
   @override
@@ -177,5 +187,171 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('goncalo@example.com'), findsOneWidget);
+  });
+  testWidgets('opens edit mode from account details', (tester) async {
+    repository.onGet = () async => testAccount;
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    expect(find.text('Edit Information'), findsOneWidget);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit information'), findsOneWidget);
+    expect(find.text('Save Changes'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+
+    expect(find.byType(TextFormField), findsNWidgets(3));
+  });
+  testWidgets('disables save when account is unchanged', (tester) async {
+    repository.onGet = () async => testAccount;
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    final saveButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Save Changes'),
+    );
+
+    expect(saveButton.onPressed, isNull);
+  });
+  testWidgets('sends only changed fields when saving', (tester) async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (update) async {
+      expect(update.toJson(), {'display_name': 'Updated Name'});
+
+      return const Account(
+        id: 'user-1',
+        username: 'goncalo',
+        displayName: 'Updated Name',
+        email: 'goncalo@example.com',
+        isAdmin: false,
+      );
+    };
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Display Name'),
+      'Updated Name',
+    );
+
+    await tester.pump();
+
+    final displayNameField = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Display Name'),
+    );
+
+    expect(displayNameField.controller?.text, 'Updated Name');
+
+    final saveFinder = find.widgetWithText(FilledButton, 'Save Changes');
+
+    final saveButton = tester.widget<FilledButton>(saveFinder);
+
+    expect(
+      saveButton.onPressed,
+      isNotNull,
+      reason: 'Save Changes should be enabled after editing.',
+    );
+
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 1);
+    expect(accountCubit.state.account?.displayName, 'Updated Name');
+
+    expect(find.text('Your account'), findsOneWidget);
+    expect(find.text('Updated Name'), findsOneWidget);
+  });
+  testWidgets('sends null when clearing email', (tester) async {
+    repository.onGet = () async => testAccount;
+
+    repository.onUpdate = (update) async {
+      expect(update.toJson(), {'email': null});
+
+      return const Account(
+        id: 'user-1',
+        username: 'goncalo',
+        displayName: 'Gonçalo Fonseca',
+        email: null,
+        isAdmin: false,
+      );
+    };
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      '',
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      '',
+    );
+
+    await tester.pump();
+
+    final emailField = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Email Address'),
+    );
+
+    expect(emailField.controller?.text, '');
+
+    final saveFinder = find.widgetWithText(FilledButton, 'Save Changes');
+
+    expect(
+      tester.widget<FilledButton>(saveFinder).onPressed,
+      isNotNull,
+      reason: 'Clearing an existing email should enable Save Changes.',
+    );
+
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 1);
+    expect(accountCubit.state.account?.email, isNull);
+  });
+  testWidgets('cancel discards changes without an API request', (tester) async {
+    repository.onGet = () async => testAccount;
+
+    await accountCubit.loadAccount();
+    await pumpPage(tester);
+
+    await tester.tap(find.text('Edit Information'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Display Name'),
+      'Unsaved Name',
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(repository.updateCalls, 0);
+    expect(find.text('Your account'), findsOneWidget);
+    expect(find.text('Gonçalo Fonseca'), findsOneWidget);
+    expect(find.text('Unsaved Name'), findsNothing);
   });
 }
