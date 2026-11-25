@@ -27,6 +27,7 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
   int _requestGeneration = 0;
 
   bool _operationInProgress = false;
+  int _resetRevision = 0;
 
   void _onAuthStateChanged(AuthState authState) {
     if (isClosed) return;
@@ -68,9 +69,10 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
     if (isClosed) return;
 
     ++_requestGeneration;
+
     _operationInProgress = false;
 
-    emit(const ChangePasswordState());
+    emit(ChangePasswordState(resetRevision: ++_resetRevision));
   }
 
   Future<void> changePassword({
@@ -93,7 +95,12 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
 
     _operationInProgress = true;
 
-    emit(const ChangePasswordState(phase: ChangePasswordPhase.submitting));
+    emit(
+      ChangePasswordState(
+        phase: ChangePasswordPhase.submitting,
+        resetRevision: _resetRevision,
+      ),
+    );
 
     try {
       await _repository.changePassword(
@@ -109,7 +116,12 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
         return;
       }
 
-      emit(const ChangePasswordState(phase: ChangePasswordPhase.success));
+      emit(
+        ChangePasswordState(
+          phase: ChangePasswordPhase.success,
+          resetRevision: _resetRevision,
+        ),
+      );
     } on AccountException catch (error) {
       if (!_isCurrent(
         requestGeneration: requestGeneration,
@@ -123,6 +135,7 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
         ChangePasswordState(
           phase: ChangePasswordPhase.failure,
           failure: error.failure,
+          resetRevision: _resetRevision,
         ),
       );
     } catch (_) {
@@ -135,9 +148,10 @@ class ChangePasswordCubit extends Cubit<ChangePasswordState> {
       }
 
       emit(
-        const ChangePasswordState(
+        ChangePasswordState(
           phase: ChangePasswordPhase.failure,
           failure: AccountFailure.unexpected,
+          resetRevision: _resetRevision,
         ),
       );
     } finally {

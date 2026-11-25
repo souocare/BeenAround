@@ -282,4 +282,17 @@ void main() {
 
     expect(cubit.isClosed, isTrue);
   });
+  test('reset is observable even when already initial', () async {
+    final previousRevision = cubit.state.resetRevision;
+
+    cubit.reset();
+
+    expect(cubit.state.phase, ChangePasswordPhase.initial);
+
+    expect(cubit.state.resetRevision, greaterThan(previousRevision));
+
+    cubit.reset();
+
+    expect(cubit.state.resetRevision, greaterThan(previousRevision + 1));
+  });
 }
