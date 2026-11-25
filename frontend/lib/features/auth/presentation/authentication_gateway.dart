@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:beenaround/app/widgets/app_error_state.dart';
 import 'package:beenaround/app/widgets/app_loading_state.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/preferences/domain/preferences_repository.dart';
 import 'package:beenaround/features/sessions/data/api_sessions_repository.dart';
 import 'package:beenaround/features/sessions/domain/sessions_repository.dart';
 import 'package:flutter/material.dart';
@@ -50,17 +51,27 @@ import '../../account/data/api_account_repository.dart';
 import '../../account/domain/account_repository.dart';
 import '../../preferences/application/preferences_cubit.dart';
 import '../../preferences/data/api_preferences_repository.dart';
+import '../../../app/theme/theme_cubit.dart';
+import '../../preferences/application/preferences_state.dart';
+import '../../preferences/presentation/appearance_theme_mapper.dart';
+import '../../../app/theme/theme_cubit.dart';
+import '../../preferences/application/preferences_state.dart';
+import '../../preferences/presentation/appearance_theme_mapper.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
     required this.loginRepository,
     required this.sessionRepository,
     required this.tokenStorage,
+    this.preferencesRepository,
   });
 
   final LoginRepository loginRepository;
   final SessionRepository sessionRepository;
   final SecureTokenStorage? tokenStorage;
+
+  /// Optional override used by controlled application environments.
+  final PreferencesRepository? preferencesRepository;
 }
 
 typedef AuthenticationDependenciesFactory =
@@ -173,6 +184,7 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
                 apiClient: _apiClient,
                 user: user,
                 onLogout: _authCubit.logout,
+                preferencesRepository: _dependencies.preferencesRepository,
               );
 
             case AuthPhase.unavailable:
@@ -228,12 +240,14 @@ class _AuthenticatedSession extends StatefulWidget {
     required this.apiClient,
     required this.user,
     required this.onLogout,
+    this.preferencesRepository,
     super.key,
   });
 
   final ApiClient apiClient;
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
+  final PreferencesRepository? preferencesRepository;
 
   @override
   State<_AuthenticatedSession> createState() => _AuthenticatedSessionState();
@@ -241,6 +255,10 @@ class _AuthenticatedSession extends StatefulWidget {
 
 class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
   late final LazyCityRepository _cityRepository;
+
+  final Object _themeOwner = Object();
+
+  ThemeCubit? _themeCubit;
 
   @override
   void initState() {
@@ -253,8 +271,18 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
 
   @override
   void dispose() {
+    _themeCubit?.clearAuthenticatedTheme(owner: _themeOwner);
+
     unawaited(_cityRepository.close());
+
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    _themeCubit ??= context.read<ThemeCubit>();
   }
 
   @override
@@ -305,7 +333,9 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
           BlocProvider<PreferencesCubit>(
             lazy: false,
             create: (context) => PreferencesCubit(
-              repository: ApiPreferencesRepository(apiClient: widget.apiClient),
+              repository:
+                  widget.preferencesRepository ??
+                  ApiPreferencesRepository(apiClient: widget.apiClient),
               authCubit: context.read<AuthCubit>(),
             )..loadPreferences(),
           ),
@@ -315,9 +345,26 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
                   ..load(),
           ),
         ],
-        child: AuthenticatedAppShell(
-          user: widget.user,
-          onLogout: widget.onLogout,
+        child: BlocListener<PreferencesCubit, PreferencesState>(
+          listenWhen: (previous, current) {
+            return current.preferences != null &&
+                current.preferences!.appearance !=
+                    previous.preferences?.appearance;
+          },
+          listener: (context, state) {
+            final preferences = state.preferences;
+
+            if (preferences == null) return;
+
+            context.read<ThemeCubit>().applyAuthenticatedTheme(
+              owner: _themeOwner,
+              mode: preferences.appearance.toThemeMode(),
+            );
+          },
+          child: AuthenticatedAppShell(
+            user: widget.user,
+            onLogout: widget.onLogout,
+          ),
         ),
       ),
     );

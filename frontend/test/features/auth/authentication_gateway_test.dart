@@ -7,6 +7,7 @@ import 'package:beenaround/features/auth/data/session_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/auth/domain/mobile_session.dart';
 import 'package:beenaround/features/auth/presentation/authentication_gateway.dart';
+import 'package:beenaround/features/preferences/application/preferences_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
@@ -20,6 +21,9 @@ import 'package:beenaround/features/auth/application/auth_cubit.dart';
 import 'package:beenaround/features/explore/application/explore_cubit.dart';
 import 'package:beenaround/features/profile/presentation/widgets/profile_header.dart';
 import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
+import 'package:beenaround/features/preferences/domain/preferences_repository.dart';
+import 'package:beenaround/features/preferences/domain/user_preferences.dart';
+import 'package:beenaround/features/preferences/domain/preferences_failure.dart';
 
 const testUser = AuthenticatedUser(
   id: 'user-1',
@@ -115,11 +119,51 @@ class FakeTokenStorage implements SecureTokenStorage {
   }
 }
 
+class FakePreferencesRepository implements PreferencesRepository {
+  UserPreferences preferences = UserPreferences.defaults;
+
+  Future<UserPreferences> Function()? onGet;
+
+  int getCalls = 0;
+  int updateCalls = 0;
+
+  @override
+  Future<UserPreferences> getPreferences() {
+    getCalls++;
+
+    final handler = onGet;
+
+    if (handler != null) {
+      return handler();
+    }
+
+    return Future.value(preferences);
+  }
+
+  @override
+  Future<UserPreferences> updatePreferences({
+    AppearancePreference? appearance,
+    LanguagePreference? language,
+    DistanceUnit? distanceUnit,
+  }) async {
+    updateCalls++;
+
+    preferences = preferences.copyWith(
+      appearance: appearance,
+      language: language,
+      distanceUnit: distanceUnit,
+    );
+
+    return preferences;
+  }
+}
+
 void main() {
   late FakeLoginRepository loginRepository;
   late FakeSessionRepository sessionRepository;
   late FakeTokenStorage tokenStorage;
   late ThemeCubit themeCubit;
+  late FakePreferencesRepository preferencesRepository;
 
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
@@ -128,6 +172,7 @@ void main() {
     loginRepository = FakeLoginRepository();
     sessionRepository = FakeSessionRepository();
     tokenStorage = FakeTokenStorage();
+    preferencesRepository = FakePreferencesRepository();
 
     themeCubit = ThemeCubit(
       repository: ThemePreferenceRepository(
@@ -160,6 +205,7 @@ void main() {
             loginRepository: loginRepository,
             sessionRepository: sessionRepository,
             tokenStorage: isWeb ? null : tokenStorage,
+            preferencesRepository: preferencesRepository,
           ),
         ),
       ),
@@ -504,5 +550,294 @@ void main() {
 
     expect(originalPreferencesCubit.isClosed, isTrue);
     expect(newPreferencesCubit.isClosed, isFalse);
+  });
+  testWidgets('applies authenticated appearance from preferences', (
+    tester,
+  ) async {
+    preferencesRepository.preferences = UserPreferences.defaults.copyWith(
+      appearance: AppearancePreference.light,
+    );
+
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    expect(preferencesRepository.getCalls, 1);
+
+    expect(themeCubit.state, ThemeMode.light);
+    expect(themeCubit.hasAuthenticatedTheme, isTrue);
+  });
+  testWidgets('authenticated appearance does not modify local preference', (
+    tester,
+  ) async {
+    // Applies the local theme synchronously.
+    // There is no need to await persistence in this widget test.
+    themeCubit.setThemeMode(ThemeMode.system);
+
+    expect(themeCubit.localMode, ThemeMode.system);
+
+    preferencesRepository.preferences = UserPreferences.defaults.copyWith(
+      appearance: AppearancePreference.light,
+    );
+
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    // The authenticated preference controls the effective appearance.
+    expect(themeCubit.state, ThemeMode.light);
+    expect(themeCubit.hasAuthenticatedTheme, isTrue);
+
+    // The locally selected appearance remains unchanged.
+    expect(themeCubit.localMode, ThemeMode.system);
+  });
+  testWidgets('preferences load failure does not block authenticated shell', (
+    tester,
+  ) async {
+    // The local appearance is applied synchronously.
+    // This test does not need to await its persistence.
+    themeCubit.setThemeMode(ThemeMode.system);
+
+    expect(themeCubit.state, ThemeMode.system);
+
+    preferencesRepository.onGet = () async {
+      throw const PreferencesException(PreferencesFailure.unavailable);
+    };
+
+    await tester.pumpWidget(createApp(isWeb: true));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    final context = tester.element(find.byType(AuthenticatedAppShell));
+
+    final preferencesCubit = context.read<PreferencesCubit>();
+
+    expect(preferencesCubit.state.phase, PreferencesPhase.failure);
+
+    expect(preferencesCubit.state.failure, PreferencesFailure.unavailable);
+
+    expect(themeCubit.state, ThemeMode.system);
+    expect(themeCubit.localMode, ThemeMode.system);
+    expect(themeCubit.hasAuthenticatedTheme, isFalse);
+  });
+  testWidgets('logout restores local appearance', (tester) async {
+    // Configure local appearance without awaiting persistence.
+    themeCubit.setThemeMode(ThemeMode.system);
+
+    preferencesRepository.preferences = UserPreferences.defaults.copyWith(
+      appearance: AppearancePreference.light,
+    );
+
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    expect(themeCubit.state, ThemeMode.light);
+    expect(themeCubit.localMode, ThemeMode.system);
+    expect(themeCubit.hasAuthenticatedTheme, isTrue);
+
+    final shellContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final authCubit = shellContext.read<AuthCubit>();
+
+    await authCubit.logout();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthenticatedAppShell), findsNothing);
+
+    // The authenticated override is removed.
+    expect(themeCubit.hasAuthenticatedTheme, isFalse);
+
+    // Local appearance is restored.
+    expect(themeCubit.state, ThemeMode.system);
+    expect(themeCubit.localMode, ThemeMode.system);
+  });
+  testWidgets(
+    'new authentication session clears previous appearance while loading',
+    (tester) async {
+      themeCubit.setThemeMode(ThemeMode.system);
+
+      preferencesRepository.preferences = UserPreferences.defaults.copyWith(
+        appearance: AppearancePreference.light,
+      );
+
+      await tester.pumpWidget(createApp(isWeb: true));
+      await tester.pumpAndSettle();
+
+      expect(themeCubit.state, ThemeMode.light);
+      expect(themeCubit.hasAuthenticatedTheme, isTrue);
+
+      final shellContext = tester.element(find.byType(AuthenticatedAppShell));
+
+      final authCubit = shellContext.read<AuthCubit>();
+
+      final nextPreferences = Completer<UserPreferences>();
+
+      preferencesRepository.onGet = () => nextPreferences.future;
+
+      final originalGeneration = authCubit.sessionGeneration;
+
+      // A new login creates a new authenticated session.
+      await authCubit.acceptLogin(const LoginResult(user: testUser));
+
+      await tester.pumpAndSettle();
+
+      expect(authCubit.sessionGeneration, greaterThan(originalGeneration));
+
+      expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+      // Old account appearance must no longer be active.
+      expect(themeCubit.state, ThemeMode.system);
+      expect(themeCubit.hasAuthenticatedTheme, isFalse);
+
+      // The new session is still loading its preferences.
+      final newContext = tester.element(find.byType(AuthenticatedAppShell));
+
+      final newPreferencesCubit = newContext.read<PreferencesCubit>();
+
+      expect(newPreferencesCubit.state.phase, PreferencesPhase.loading);
+
+      // Complete the new session's GET.
+      nextPreferences.complete(
+        UserPreferences.defaults.copyWith(
+          appearance: AppearancePreference.dark,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(newPreferencesCubit.state.phase, PreferencesPhase.ready);
+
+      expect(themeCubit.state, ThemeMode.dark);
+      expect(themeCubit.hasAuthenticatedTheme, isTrue);
+
+      // Local appearance remains untouched.
+      expect(themeCubit.localMode, ThemeMode.system);
+    },
+  );
+  testWidgets(
+    'stale preferences response cannot change a newer session theme',
+    (tester) async {
+      final oldRequest = Completer<UserPreferences>();
+
+      var requestCount = 0;
+
+      preferencesRepository.onGet = () {
+        requestCount++;
+
+        if (requestCount == 1) {
+          return oldRequest.future;
+        }
+
+        return Future.value(
+          UserPreferences.defaults.copyWith(
+            appearance: AppearancePreference.dark,
+          ),
+        );
+      };
+
+      await tester.pumpWidget(createApp(isWeb: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+      expect(requestCount, 1);
+
+      final originalContext = tester.element(
+        find.byType(AuthenticatedAppShell),
+      );
+
+      final authCubit = originalContext.read<AuthCubit>();
+
+      final originalPreferencesCubit = originalContext.read<PreferencesCubit>();
+
+      expect(originalPreferencesCubit.state.phase, PreferencesPhase.loading);
+
+      // Replace the authentication session.
+      await authCubit.acceptLogin(const LoginResult(user: testUser));
+
+      await tester.pumpAndSettle();
+
+      final newContext = tester.element(find.byType(AuthenticatedAppShell));
+
+      final newPreferencesCubit = newContext.read<PreferencesCubit>();
+
+      expect(requestCount, 2);
+
+      expect(identical(originalPreferencesCubit, newPreferencesCubit), isFalse);
+
+      expect(originalPreferencesCubit.isClosed, isTrue);
+
+      // New session preferences have been applied.
+      expect(newPreferencesCubit.state.phase, PreferencesPhase.ready);
+      expect(themeCubit.state, ThemeMode.dark);
+
+      // The old request now returns a different appearance.
+      oldRequest.complete(
+        UserPreferences.defaults.copyWith(
+          appearance: AppearancePreference.light,
+        ),
+      );
+
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // The old response must not replace the new preference.
+      expect(themeCubit.state, ThemeMode.dark);
+      expect(themeCubit.hasAuthenticatedTheme, isTrue);
+
+      expect(
+        newPreferencesCubit.state.preferences?.appearance,
+        AppearancePreference.dark,
+      );
+    },
+  );
+  testWidgets('confirmed appearance update changes the effective theme', (
+    tester,
+  ) async {
+    preferencesRepository.preferences = UserPreferences.defaults.copyWith(
+      appearance: AppearancePreference.dark,
+    );
+
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    expect(themeCubit.state, ThemeMode.dark);
+
+    final shellContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final preferencesCubit = shellContext.read<PreferencesCubit>();
+
+    expect(preferencesCubit.state.phase, PreferencesPhase.ready);
+
+    expect(
+      preferencesCubit.state.preferences?.appearance,
+      AppearancePreference.dark,
+    );
+
+    // Trigger the account preference update.
+    // The widget test does not need to await the network operation directly.
+    unawaited(preferencesCubit.updateAppearance(AppearancePreference.light));
+
+    await tester.pumpAndSettle();
+
+    expect(preferencesRepository.updateCalls, 1);
+
+    // The PreferencesCubit uses the confirmed server response.
+    expect(
+      preferencesCubit.state.preferences?.appearance,
+      AppearancePreference.light,
+    );
+
+    expect(preferencesCubit.state.isSaving, isFalse);
+
+    // Theme synchronization follows the confirmed preference.
+    expect(themeCubit.state, ThemeMode.light);
+    expect(themeCubit.hasAuthenticatedTheme, isTrue);
   });
 }

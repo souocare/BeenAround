@@ -170,4 +170,116 @@ void main() {
 
     expect(repository.storedMode, ThemeMode.system);
   });
+  test('authenticated theme overrides local appearance', () async {
+    repository.storedMode = ThemeMode.light;
+
+    await cubit.initialize();
+
+    expect(cubit.state, ThemeMode.light);
+
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.dark);
+
+    expect(cubit.state, ThemeMode.dark);
+    expect(cubit.localMode, ThemeMode.light);
+    expect(cubit.hasAuthenticatedTheme, isTrue);
+  });
+
+  test('authenticated theme does not write to local storage', () async {
+    await cubit.initialize();
+
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.light);
+
+    expect(cubit.state, ThemeMode.light);
+    expect(repository.savedModes, isEmpty);
+    expect(repository.storedMode, ThemeMode.dark);
+  });
+
+  test('clearing authenticated theme restores local appearance', () async {
+    repository.storedMode = ThemeMode.system;
+
+    await cubit.initialize();
+
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.light);
+
+    expect(cubit.state, ThemeMode.light);
+
+    cubit.clearAuthenticatedTheme(owner: owner);
+
+    expect(cubit.state, ThemeMode.system);
+    expect(cubit.hasAuthenticatedTheme, isFalse);
+  });
+
+  test('old session cannot clear newer session theme', () async {
+    final firstOwner = Object();
+    final secondOwner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: firstOwner, mode: ThemeMode.light);
+
+    cubit.applyAuthenticatedTheme(owner: secondOwner, mode: ThemeMode.system);
+
+    cubit.clearAuthenticatedTheme(owner: firstOwner);
+
+    expect(cubit.state, ThemeMode.system);
+    expect(cubit.hasAuthenticatedTheme, isTrue);
+
+    cubit.clearAuthenticatedTheme(owner: secondOwner);
+
+    expect(cubit.state, ThemeMode.dark);
+    expect(cubit.hasAuthenticatedTheme, isFalse);
+  });
+
+  test('delayed local initialization cannot override account theme', () async {
+    final pendingLoad = Completer<ThemeMode>();
+
+    repository.pendingLoad = pendingLoad;
+
+    final initialization = cubit.initialize();
+
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.dark);
+
+    pendingLoad.complete(ThemeMode.light);
+
+    await initialization;
+
+    expect(cubit.state, ThemeMode.dark);
+    expect(cubit.localMode, ThemeMode.light);
+
+    cubit.clearAuthenticatedTheme(owner: owner);
+
+    expect(cubit.state, ThemeMode.light);
+  });
+
+  test('local changes do not replace active authenticated theme', () async {
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.light);
+
+    await cubit.setThemeMode(ThemeMode.system);
+
+    expect(cubit.state, ThemeMode.light);
+    expect(cubit.localMode, ThemeMode.system);
+
+    cubit.clearAuthenticatedTheme(owner: owner);
+
+    expect(cubit.state, ThemeMode.system);
+  });
+
+  test('reapplying the same account theme preserves effective mode', () {
+    final owner = Object();
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.light);
+
+    cubit.applyAuthenticatedTheme(owner: owner, mode: ThemeMode.light);
+
+    expect(cubit.state, ThemeMode.light);
+    expect(cubit.hasAuthenticatedTheme, isTrue);
+  });
 }
