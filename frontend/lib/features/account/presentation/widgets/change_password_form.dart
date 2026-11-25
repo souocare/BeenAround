@@ -112,6 +112,88 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     }
   }
 
+  Widget _buildSuccess(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+
+        Align(
+          alignment: Alignment.center,
+          child: Container(
+            width: 80,
+            height: 80,
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.check_rounded, size: 42, color: colors.primary),
+          ),
+        ),
+
+        const SizedBox(height: 28),
+
+        Text(
+          'Password updated',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        Text(
+          'Your password has been changed successfully.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, size: 22, color: colors.primary),
+
+              const SizedBox(width: 12),
+
+              Expanded(
+                child: Text(
+                  'Your other active sessions have been signed out '
+                  'to protect your account.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 32),
+
+        FilledButton(
+          onPressed: () {
+            Navigator.of(context).maybePop();
+          },
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -128,7 +210,10 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
       child: BlocBuilder<ChangePasswordCubit, ChangePasswordState>(
         builder: (context, state) {
           final submitting = state.isSubmitting;
-          final success = state.isSuccess;
+
+          if (state.isSuccess) {
+            return _buildSuccess(context);
+          }
 
           return Form(
             key: _formKey,
@@ -368,26 +453,6 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.error,
                     ),
-                  ),
-                ],
-
-                if (success) ...[
-                  const SizedBox(height: 16),
-
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.check_circle_outline, color: colors.primary),
-
-                      const SizedBox(width: 12),
-
-                      const Expanded(
-                        child: Text(
-                          'Password updated successfully. '
-                          'Your other sessions have been signed out.',
-                        ),
-                      ),
-                    ],
                   ),
                 ],
 

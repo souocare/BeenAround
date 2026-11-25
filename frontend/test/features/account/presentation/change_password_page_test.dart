@@ -278,13 +278,22 @@ void main() {
 
     expect(repository.changePasswordCalls, 1);
 
+    expect(find.text('Password updated'), findsOneWidget);
+
     expect(
-      find.textContaining('Password updated successfully.'),
+      find.text('Your password has been changed successfully.'),
       findsOneWidget,
     );
+
+    expect(
+      find.textContaining('Your other active sessions have been signed out'),
+      findsOneWidget,
+    );
+
+    expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
   });
 
-  testWidgets('clears password fields after success', (tester) async {
+  testWidgets('removes password fields after success', (tester) async {
     repository.onChangePassword =
         ({required currentPassword, required newPassword}) async {};
 
@@ -298,11 +307,13 @@ void main() {
 
     expect(repository.changePasswordCalls, 1);
 
-    for (final field in tester.widgetList<TextFormField>(
-      find.byType(TextFormField),
-    )) {
-      expect(field.controller?.text, isEmpty);
-    }
+    expect(find.text('Password updated'), findsOneWidget);
+
+    expect(find.byType(TextFormField), findsNothing);
+
+    expect(find.widgetWithText(FilledButton, 'Change Password'), findsNothing);
+
+    expect(find.widgetWithText(FilledButton, 'Done'), findsOneWidget);
   });
 
   testWidgets('shows incorrect current password error', (tester) async {
@@ -395,5 +406,57 @@ void main() {
     }
 
     expect(repository.changePasswordCalls, 0);
+  });
+  testWidgets('Done returns to the previous page', (tester) async {
+    repository.onChangePassword =
+        ({required currentPassword, required newPassword}) async {};
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => BlocProvider.value(
+                        value: passwordCubit,
+                        child: const ChangePasswordPage(),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Security'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Security'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ChangePasswordPage), findsOneWidget);
+
+    await enterPasswords(tester);
+    await submit(tester);
+
+    await tester.pump();
+
+    expect(find.text('Password updated'), findsOneWidget);
+
+    final doneButton = find.widgetWithText(FilledButton, 'Done');
+
+    await tester.ensureVisible(doneButton);
+    await tester.pump();
+
+    await tester.tap(doneButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ChangePasswordPage), findsNothing);
+
+    expect(find.text('Open Security'), findsOneWidget);
   });
 }
