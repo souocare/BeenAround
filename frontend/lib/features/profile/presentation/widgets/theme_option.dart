@@ -1,7 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../../../app/theme/theme_cubit.dart';
 
 class ThemeOption extends StatelessWidget {
   const ThemeOption({
@@ -10,13 +7,19 @@ class ThemeOption extends StatelessWidget {
     required this.icon,
     required this.mode,
     required this.selectedMode,
+    required this.onTap,
+    super.key,
   });
 
   final String title;
   final String subtitle;
   final IconData icon;
+
   final ThemeMode mode;
   final ThemeMode selectedMode;
+
+  /// Null disables interaction.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -34,9 +37,7 @@ class ThemeOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            context.read<ThemeCubit>().setThemeMode(mode);
-          },
+          onTap: onTap,
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -64,7 +65,9 @@ class ThemeOption extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+
                       const SizedBox(height: 4),
+
                       Text(
                         subtitle,
                         style: theme.textTheme.bodySmall?.copyWith(

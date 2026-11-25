@@ -2,6 +2,7 @@ import 'package:beenaround/app/theme/theme_cubit.dart';
 import 'package:beenaround/app/theme/theme_preference_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/profile/presentation/pages/profile_page.dart';
+import 'package:beenaround/features/profile/presentation/widgets/theme_option.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 
@@ -11,6 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
+import 'package:beenaround/features/preferences/application/preferences_state.dart';
+import 'package:beenaround/features/preferences/domain/user_preferences.dart';
 
 class FakeProfilePageStatisticsRepository extends Fake
     implements StatisticsRepository {
@@ -34,6 +38,69 @@ class FakeProfilePageStatisticsRepository extends Fake
   }
 }
 
+class TestPreferencesCubit extends Cubit<PreferencesState>
+    implements PreferencesCubit {
+  TestPreferencesCubit({UserPreferences preferences = UserPreferences.defaults})
+    : super(
+        PreferencesState(
+          phase: PreferencesPhase.ready,
+          preferences: preferences,
+        ),
+      );
+
+  int appearanceUpdateCalls = 0;
+  int distanceUnitUpdateCalls = 0;
+
+  @override
+  Future<void> loadPreferences() async {}
+
+  @override
+  Future<void> updateAppearance(AppearancePreference appearance) async {
+    appearanceUpdateCalls++;
+
+    final current = state.preferences!;
+
+    // Simulate a successful, server-confirmed update.
+    emit(
+      PreferencesState(
+        phase: PreferencesPhase.ready,
+        preferences: current.copyWith(appearance: appearance),
+      ),
+    );
+  }
+
+  @override
+  Future<void> updateDistanceUnit(DistanceUnit distanceUnit) async {
+    distanceUnitUpdateCalls++;
+
+    final current = state.preferences!;
+
+    emit(
+      PreferencesState(
+        phase: PreferencesPhase.ready,
+        preferences: current.copyWith(distanceUnit: distanceUnit),
+      ),
+    );
+  }
+
+  @override
+  Future<void> updateLanguage(LanguagePreference language) async {
+    final current = state.preferences!;
+
+    emit(
+      PreferencesState(
+        phase: PreferencesPhase.ready,
+        preferences: current.copyWith(language: language),
+      ),
+    );
+  }
+
+  @override
+  void clear() {
+    emit(const PreferencesState());
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -42,10 +109,11 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  Future<ThemeCubit> pumpProfile(
+  Future<TestPreferencesCubit> pumpProfile(
     WidgetTester tester, {
     required bool isAdmin,
     Future<void> Function()? onLogout,
+    UserPreferences preferences = UserPreferences.defaults,
   }) async {
     final themeCubit = ThemeCubit(
       repository: ThemePreferenceRepository(
@@ -53,13 +121,19 @@ void main() {
       ),
     );
 
+    final preferencesCubit = TestPreferencesCubit(preferences: preferences);
+
     addTearDown(themeCubit.close);
+    addTearDown(preferencesCubit.close);
 
     await tester.pumpWidget(
       RepositoryProvider<StatisticsRepository>(
         create: (_) => FakeProfilePageStatisticsRepository(),
-        child: BlocProvider.value(
-          value: themeCubit,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<ThemeCubit>.value(value: themeCubit),
+            BlocProvider<PreferencesCubit>.value(value: preferencesCubit),
+          ],
           child: MaterialApp(
             home: Scaffold(
               body: ProfilePage(
@@ -77,7 +151,7 @@ void main() {
       ),
     );
 
-    return themeCubit;
+    return preferencesCubit;
   }
 
   testWidgets('shows all personal settings groups', (tester) async {
@@ -111,13 +185,16 @@ void main() {
     expect(find.text('Instance Settings'), findsNothing);
   });
 
-  testWidgets('preserves theme selection', (tester) async {
-    final themeCubit = await pumpProfile(tester, isAdmin: false);
+  testWidgets('updates authenticated appearance selection', (tester) async {
+    final preferencesCubit = await pumpProfile(tester, isAdmin: false);
+
+    expect(
+      preferencesCubit.state.preferences?.appearance,
+      AppearancePreference.dark,
+    );
 
     final lightOption = find.text('Light');
 
-    // Center the target within its scrollable viewport.
-    // This remains valid when settings are added above Appearance.
     await Scrollable.ensureVisible(
       tester.element(lightOption),
       alignment: 0.5,
@@ -126,8 +203,8 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify that the option is actually tappable.
     final rect = tester.getRect(lightOption);
+
     final screenHeight =
         tester.view.physicalSize.height / tester.view.devicePixelRatio;
 
@@ -137,7 +214,21 @@ void main() {
     await tester.tap(lightOption);
     await tester.pumpAndSettle();
 
-    expect(themeCubit.state, ThemeMode.light);
+    // The Profile requests an authenticated preference update.
+    expect(preferencesCubit.appearanceUpdateCalls, 1);
+
+    // The simulated server-confirmed appearance is now Light.
+    expect(
+      preferencesCubit.state.preferences?.appearance,
+      AppearancePreference.light,
+    );
+
+    // The selected option follows the confirmed preference.
+    final lightWidget = tester.widget<ThemeOption>(
+      find.widgetWithText(ThemeOption, 'Light'),
+    );
+
+    expect(lightWidget.selectedMode, ThemeMode.light);
   });
   testWidgets('preserves logout callback', (tester) async {
     var loggedOut = false;
@@ -166,5 +257,44 @@ void main() {
     expect(find.textContaining('3 Countries'), findsOneWidget);
     expect(find.textContaining('8 Cities'), findsOneWidget);
     expect(find.textContaining('2 Trips'), findsOneWidget);
+  });
+  testWidgets('updates distance unit preference', (tester) async {
+    final preferencesCubit = await pumpProfile(tester, isAdmin: false);
+
+    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.km);
+
+    final milesOption = find.text('Miles');
+
+    // Bring the option to the center of the scrollable viewport.
+    await Scrollable.ensureVisible(
+      tester.element(milesOption),
+      alignment: 0.5,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+    );
+
+    await tester.pumpAndSettle();
+
+    // Ensure the target is actually inside the visible viewport.
+    final rect = tester.getRect(milesOption);
+
+    final screenHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(screenHeight));
+
+    await tester.tap(milesOption);
+    await tester.pumpAndSettle();
+
+    expect(preferencesCubit.distanceUnitUpdateCalls, 1);
+
+    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.mi);
+
+    // Confirm that the selected unit is reflected in the UI.
+    final segmentedButton = tester.widget<SegmentedButton<DistanceUnit>>(
+      find.byType(SegmentedButton<DistanceUnit>),
+    );
+
+    expect(segmentedButton.selected, {DistanceUnit.mi});
   });
 }

@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../auth/domain/authenticated_user.dart';
-import '../../../../app/theme/theme_cubit.dart';
 
 import '../widgets/profile_header.dart';
 import '../widgets/profile_settings_group.dart';
 import '../widgets/profile_settings_tile.dart';
-import '../widgets/theme_option.dart';
+import '../widgets/profile_preferences_section.dart';
 import '../../../statistics/domain/statistics_repository.dart';
 import '../../application/profile_statistics_cubit.dart';
 import '../widgets/profile_statistics.dart';
@@ -87,72 +86,8 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 28),
 
                 // Preferences
-                const ProfileSettingsGroup(
-                  title: 'Preferences',
-                  children: [
-                    ProfileSettingsTile(
-                      icon: Icons.language_outlined,
-                      title: 'Language',
-                      subtitle: 'English',
-                    ),
-                    ProfileSettingsTile(
-                      icon: Icons.straighten_outlined,
-                      title: 'Units & Metrics',
-                      subtitle: 'Distance and measurement units.',
-                    ),
-                    ProfileSettingsTile(
-                      icon: Icons.public_outlined,
-                      title: 'Country Count',
-                      subtitle: 'Country counting and continents.',
-                    ),
-                    ProfileSettingsTile(
-                      icon: Icons.map_outlined,
-                      title: 'Map Preferences',
-                      subtitle: 'Customize your travel map.',
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 28),
-
-                // Appearance
-                ProfileSettingsGroup(
-                  title: 'Appearance',
-                  children: [
-                    BlocBuilder<ThemeCubit, ThemeMode>(
-                      builder: (context, selectedMode) {
-                        return Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            children: [
-                              ThemeOption(
-                                title: 'Dark',
-                                subtitle: 'Use the dark appearance.',
-                                icon: Icons.dark_mode_outlined,
-                                mode: ThemeMode.dark,
-                                selectedMode: selectedMode,
-                              ),
-                              ThemeOption(
-                                title: 'Light',
-                                subtitle: 'Use the light appearance.',
-                                icon: Icons.light_mode_outlined,
-                                mode: ThemeMode.light,
-                                selectedMode: selectedMode,
-                              ),
-                              ThemeOption(
-                                title: 'System',
-                                subtitle: 'Follow your device settings.',
-                                icon: Icons.brightness_auto_outlined,
-                                mode: ThemeMode.system,
-                                selectedMode: selectedMode,
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                // Preferences and Appearance
+                const ProfilePreferencesSection(),
 
                 const SizedBox(height: 28),
 
