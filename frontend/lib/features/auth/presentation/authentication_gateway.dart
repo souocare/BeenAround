@@ -44,6 +44,8 @@ import '../../flights/data/remote/api_airline_repository.dart';
 
 import '../../statistics/data/api_statistics_repository.dart';
 import '../../statistics/domain/statistics_repository.dart';
+import '../../account/data/api_account_repository.dart';
+import '../../account/domain/account_repository.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -273,6 +275,9 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         ),
         RepositoryProvider<StatisticsRepository>(
           create: (_) => ApiStatisticsRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<AccountRepository>(
+          create: (_) => ApiAccountRepository(apiClient: widget.apiClient),
         ),
 
         RepositoryProvider<TripAssociationRepository>(

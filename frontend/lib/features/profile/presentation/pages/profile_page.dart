@@ -11,12 +11,34 @@ import '../widgets/theme_option.dart';
 import '../../../statistics/domain/statistics_repository.dart';
 import '../../application/profile_statistics_cubit.dart';
 import '../widgets/profile_statistics.dart';
+import '../../../account/application/account_cubit.dart';
+import '../../../account/domain/account_repository.dart';
+import '../../../account/presentation/pages/personal_information_page.dart';
+import '../../../auth/application/auth_cubit.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({required this.user, required this.onLogout, super.key});
 
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
+
+  void _openPersonalInformation(BuildContext context) {
+    final repository = context.read<AccountRepository>();
+    final authCubit = context.read<AuthCubit>();
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) {
+          return BlocProvider(
+            create: (_) =>
+                AccountCubit(repository: repository, authCubit: authCubit)
+                  ..loadAccount(),
+            child: const PersonalInformationPage(),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,20 +66,21 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 36),
 
                 // Account
-                const ProfileSettingsGroup(
+                ProfileSettingsGroup(
                   title: 'Account',
                   children: [
                     ProfileSettingsTile(
                       icon: Icons.person_outline,
                       title: 'Personal Information',
                       subtitle: 'Manage your account details.',
+                      onTap: () => _openPersonalInformation(context),
                     ),
-                    ProfileSettingsTile(
+                    const ProfileSettingsTile(
                       icon: Icons.lock_outline,
                       title: 'Security & Sessions',
                       subtitle: 'Password and active sessions.',
                     ),
-                    ProfileSettingsTile(
+                    const ProfileSettingsTile(
                       icon: Icons.shield_outlined,
                       title: 'Privacy & Data',
                       subtitle: 'Manage your personal information.',
