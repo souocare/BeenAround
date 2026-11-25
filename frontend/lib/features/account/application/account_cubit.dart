@@ -15,12 +15,14 @@ class AccountCubit extends Cubit<AccountState> {
     required AuthCubit authCubit,
   }) : _repository = repository,
        _authCubit = authCubit,
+       _observedSessionGeneration = authCubit.sessionGeneration,
        super(const AccountState()) {
     _authSubscription = _authCubit.stream.listen(_onAuthStateChanged);
   }
 
   final AccountRepository _repository;
   final AuthCubit _authCubit;
+  int _observedSessionGeneration;
 
   late final StreamSubscription<AuthState> _authSubscription;
 
@@ -31,6 +33,17 @@ class AccountCubit extends Cubit<AccountState> {
   void _onAuthStateChanged(AuthState authState) {
     if (isClosed) return;
 
+    final currentGeneration = _authCubit.sessionGeneration;
+
+    if (currentGeneration != _observedSessionGeneration) {
+      _observedSessionGeneration = currentGeneration;
+
+      // A new authentication generation must not inherit
+      // personal information from the previous session.
+      clear();
+      return;
+    }
+
     if (!authState.isAuthenticated || authState.user == null) {
       clear();
       return;
@@ -38,8 +51,6 @@ class AccountCubit extends Cubit<AccountState> {
 
     final account = state.account;
 
-    // A different authenticated user must never inherit the previous
-    // user's personal account information.
     if (account != null && account.id != authState.user!.id) {
       clear();
     }

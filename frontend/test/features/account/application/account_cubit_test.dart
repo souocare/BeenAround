@@ -268,4 +268,159 @@ void main() {
 
     expect(cubit.state.account?.displayName, 'First');
   });
+  test('clears account after a new login by the same user', () async {
+    repository.onGet = () async => testAccount;
+
+    await cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.ready);
+    expect(cubit.state.account, testAccount);
+
+    final previousGeneration = authCubit.sessionGeneration;
+
+    await authCubit.acceptLogin(const LoginResult(user: testUser));
+
+    expect(authCubit.sessionGeneration, greaterThan(previousGeneration));
+
+    expect(cubit.state.phase, AccountPhase.initial);
+    expect(cubit.state.account, isNull);
+  });
+  test('ignores an account response after switching users', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () => pending.future;
+
+    final loadFuture = cubit.loadAccount();
+
+    expect(cubit.state.phase, AccountPhase.loading);
+
+    await authCubit.acceptLogin(
+      const LoginResult(
+        user: AuthenticatedUser(
+          id: 'user-2',
+          username: 'anotheruser',
+          displayName: 'Another User',
+          isAdmin: false,
+        ),
+      ),
+    );
+
+    pending.complete(testAccount);
+
+    await loadFuture;
+
+    expect(authCubit.state.user?.id, 'user-2');
+    expect(cubit.state.phase, AccountPhase.initial);
+    expect(cubit.state.account, isNull);
+  });
+  test('ignores an update response after logout', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () async => testAccount;
+    repository.onUpdate = (_) => pending.future;
+
+    await cubit.loadAccount();
+
+    final updateFuture = cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('Updated Name')),
+    );
+
+    expect(cubit.state.phase, AccountPhase.saving);
+
+    await authCubit.logout();
+
+    pending.complete(
+      const Account(
+        id: 'user-1',
+        username: 'goncalo',
+        displayName: 'Updated Name',
+        email: 'goncalo@example.com',
+        isAdmin: false,
+      ),
+    );
+
+    await updateFuture;
+
+    expect(cubit.state.phase, AccountPhase.initial);
+    expect(cubit.state.account, isNull);
+  });
+  test('does not load account while an update is running', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () async => testAccount;
+    repository.onUpdate = (_) => pending.future;
+
+    await cubit.loadAccount();
+
+    final updateFuture = cubit.updateAccount(
+      const AccountUpdate(displayName: AccountFieldUpdate.set('Updated')),
+    );
+
+    await cubit.loadAccount();
+
+    expect(repository.getCalls, 1);
+    expect(repository.updateCalls, 1);
+    expect(cubit.state.phase, AccountPhase.saving);
+
+    pending.complete(testAccount);
+
+    await updateFuture;
+  });
+  test('does not emit after being closed', () async {
+    final pending = Completer<Account>();
+
+    repository.onGet = () => pending.future;
+
+    final loadFuture = cubit.loadAccount();
+
+    await cubit.close();
+
+    pending.complete(testAccount);
+
+    await loadFuture;
+
+    expect(cubit.isClosed, isTrue);
+  });
+  test('clears previous errors after a successful update', () async {
+    repository.onGet = () async => testAccount;
+
+    var updateAttempts = 0;
+
+    repository.onUpdate = (_) async {
+      updateAttempts++;
+
+      if (updateAttempts == 1) {
+        throw const AccountException(
+          AccountFailure.conflict,
+          field: 'username',
+        );
+      }
+
+      return const Account(
+        id: 'user-1',
+        username: 'new_username',
+        displayName: 'Gonçalo',
+        email: 'goncalo@example.com',
+        isAdmin: false,
+      );
+    };
+
+    await cubit.loadAccount();
+
+    const update = AccountUpdate(
+      username: AccountFieldUpdate.set('new_username'),
+    );
+
+    await cubit.updateAccount(update);
+
+    expect(cubit.state.failure, AccountFailure.conflict);
+    expect(cubit.state.conflictField, 'username');
+
+    await cubit.updateAccount(update);
+
+    expect(cubit.state.phase, AccountPhase.ready);
+    expect(cubit.state.account?.username, 'new_username');
+    expect(cubit.state.failure, isNull);
+    expect(cubit.state.conflictField, isNull);
+  });
 }
