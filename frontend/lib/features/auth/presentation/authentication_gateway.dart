@@ -50,7 +50,6 @@ import '../../account/data/api_account_repository.dart';
 import '../../account/domain/account_repository.dart';
 import '../../preferences/application/preferences_cubit.dart';
 import '../../preferences/data/api_preferences_repository.dart';
-import '../../preferences/domain/preferences_repository.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -287,14 +286,6 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         RepositoryProvider<SessionsRepository>(
           create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),
         ),
-        BlocProvider<PreferencesCubit>(
-          lazy: false,
-          create: (context) => PreferencesCubit(
-            repository: context.read<PreferencesRepository>(),
-            authCubit: context.read<AuthCubit>(),
-          )..loadPreferences(),
-        ),
-
         RepositoryProvider<TripAssociationRepository>(
           create: (_) =>
               ApiTripAssociationRepository(apiClient: widget.apiClient),
@@ -314,7 +305,7 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
           BlocProvider<PreferencesCubit>(
             lazy: false,
             create: (context) => PreferencesCubit(
-              repository: context.read<PreferencesRepository>(),
+              repository: ApiPreferencesRepository(apiClient: widget.apiClient),
               authCubit: context.read<AuthCubit>(),
             )..loadPreferences(),
           ),

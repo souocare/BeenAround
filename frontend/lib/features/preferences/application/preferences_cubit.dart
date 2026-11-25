@@ -287,8 +287,10 @@ class PreferencesCubit extends Cubit<PreferencesState> {
   Future<void> close() async {
     ++_requestGeneration;
 
-    await _authSubscription.cancel();
+    final cancelSubscription = _authSubscription.cancel();
 
     await super.close();
+
+    await cancelSubscription;
   }
 }

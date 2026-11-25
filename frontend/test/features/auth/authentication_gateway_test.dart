@@ -19,6 +19,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:beenaround/features/auth/application/auth_cubit.dart';
 import 'package:beenaround/features/explore/application/explore_cubit.dart';
 import 'package:beenaround/features/profile/presentation/widgets/profile_header.dart';
+import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
 
 const testUser = AuthenticatedUser(
   id: 'user-1',
@@ -427,4 +428,81 @@ void main() {
       expect(find.byType(AuthenticatedAppShell), findsOneWidget);
     },
   );
+  testWidgets('authenticated session provides PreferencesCubit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    final context = tester.element(find.byType(AuthenticatedAppShell));
+
+    final preferencesCubit = context.read<PreferencesCubit>();
+
+    expect(preferencesCubit.isClosed, isFalse);
+  });
+  testWidgets('identity changes preserve PreferencesCubit', (tester) async {
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    final originalContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final authCubit = originalContext.read<AuthCubit>();
+
+    final originalPreferencesCubit = originalContext.read<PreferencesCubit>();
+
+    final originalGeneration = authCubit.sessionGeneration;
+
+    final updated = authCubit.updateAuthenticatedIdentity(
+      expectedSessionGeneration: originalGeneration,
+      userId: testUser.id,
+      username: 'updated_username',
+      displayName: 'Updated Name',
+    );
+
+    expect(updated, isTrue);
+
+    await tester.pumpAndSettle();
+
+    final updatedContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final updatedPreferencesCubit = updatedContext.read<PreferencesCubit>();
+
+    expect(
+      identical(originalPreferencesCubit, updatedPreferencesCubit),
+      isTrue,
+    );
+
+    expect(authCubit.sessionGeneration, originalGeneration);
+  });
+  testWidgets('new login for same user recreates PreferencesCubit', (
+    tester,
+  ) async {
+    await tester.pumpWidget(createApp(isWeb: true));
+    await tester.pumpAndSettle();
+
+    final originalContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final authCubit = originalContext.read<AuthCubit>();
+
+    final originalPreferencesCubit = originalContext.read<PreferencesCubit>();
+
+    final originalGeneration = authCubit.sessionGeneration;
+
+    await authCubit.acceptLogin(const LoginResult(user: testUser));
+
+    await tester.pumpAndSettle();
+
+    expect(authCubit.sessionGeneration, greaterThan(originalGeneration));
+
+    final updatedContext = tester.element(find.byType(AuthenticatedAppShell));
+
+    final newPreferencesCubit = updatedContext.read<PreferencesCubit>();
+
+    expect(identical(originalPreferencesCubit, newPreferencesCubit), isFalse);
+
+    expect(originalPreferencesCubit.isClosed, isTrue);
+    expect(newPreferencesCubit.isClosed, isFalse);
+  });
 }
