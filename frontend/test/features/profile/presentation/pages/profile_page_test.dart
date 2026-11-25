@@ -116,21 +116,26 @@ void main() {
 
     final lightOption = find.text('Light');
 
-    // Move the page directly, without an animated scroll.
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -500),
+    // Center the target within its scrollable viewport.
+    // This remains valid when settings are added above Appearance.
+    await Scrollable.ensureVisible(
+      tester.element(lightOption),
+      alignment: 0.5,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
     );
 
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    // Confirm the option is inside the visible viewport.
+    // Verify that the option is actually tappable.
     final rect = tester.getRect(lightOption);
+    final screenHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+
     expect(rect.top, greaterThanOrEqualTo(0));
-    expect(rect.bottom, lessThanOrEqualTo(600));
+    expect(rect.bottom, lessThanOrEqualTo(screenHeight));
 
     await tester.tap(lightOption);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(themeCubit.state, ThemeMode.light);
   });

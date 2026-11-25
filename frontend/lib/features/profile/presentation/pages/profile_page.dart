@@ -1,3 +1,4 @@
+import 'package:beenaround/features/sessions/presentation/navigation/open_active_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -73,6 +74,12 @@ class ProfilePage extends StatelessWidget {
                       title: 'Change Password',
                       subtitle: 'Update your account password.',
                       onTap: () => openChangePassword(context),
+                    ),
+                    ProfileSettingsTile(
+                      icon: Icons.devices_outlined,
+                      title: 'Active Sessions',
+                      subtitle: 'Manage where you\'re signed in.',
+                      onTap: () => openActiveSessions(context),
                     ),
                   ],
                 ),

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:beenaround/app/widgets/app_error_state.dart';
 import 'package:beenaround/app/widgets/app_loading_state.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/sessions/data/api_sessions_repository.dart';
+import 'package:beenaround/features/sessions/domain/sessions_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -278,6 +280,9 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         ),
         RepositoryProvider<AccountRepository>(
           create: (_) => ApiAccountRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<SessionsRepository>(
+          create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),
         ),
 
         RepositoryProvider<TripAssociationRepository>(
