@@ -23,6 +23,14 @@ class InvalidRefreshTokenError(ValueError):
     """Raised when a Mobile refresh credential cannot be used."""
 
 
+class CurrentSessionRevocationError(ValueError):
+    """Raised when attempting to revoke the current session."""
+
+
+class InvalidSessionManagementError(ValueError):
+    """The session authorizing a management operation is no longer valid."""
+
+
 def normalize_datetime(value: datetime) -> datetime:
     """Normalize SQLite and timezone-aware datetimes to UTC."""
     if value.tzinfo is None:
@@ -199,6 +207,106 @@ class AuthSessionService:
                 now=current_time,
             )
             self._session.commit()
+        except Exception:
+            self._session.rollback()
+            raise
+
+    def list_active_sessions(
+        self,
+        *,
+        user_id: UUID,
+        current_session_id: UUID,
+        now: datetime | None = None,
+    ) -> list[AuthSession]:
+        """List the current user's active sessions, current first."""
+
+        current_time = normalize_datetime(now or datetime.now(UTC))
+
+        sessions = self._repository.list_active_by_user(
+            user_id=user_id,
+            now=current_time,
+        )
+
+        return sorted(
+            sessions,
+            key=lambda item: (
+                item.id != current_session_id,
+                -normalize_datetime(item.created_at).timestamp(),
+                str(item.id),
+            ),
+        )
+
+    def revoke_other_session(
+        self,
+        *,
+        user_id: UUID,
+        current_session_id: UUID,
+        target_session_id: UUID,
+        now: datetime | None = None,
+    ) -> bool:
+        """Atomically revoke another session using a valid acting session."""
+
+        if target_session_id == current_session_id:
+            raise CurrentSessionRevocationError("The current session cannot be revoked here.")
+
+        current_time = normalize_datetime(now or datetime.now(UTC))
+
+        try:
+            acting_session_valid = self._repository.ensure_active_for_management(
+                session_id=current_session_id,
+                user_id=user_id,
+                now=current_time,
+            )
+
+            if not acting_session_valid:
+                raise InvalidSessionManagementError("Authentication session is no longer valid.")
+
+            revoked = self._repository.revoke_active_for_user(
+                session_id=target_session_id,
+                user_id=user_id,
+                exclude_session_id=current_session_id,
+                now=current_time,
+            )
+
+            self._session.commit()
+
+            return revoked
+
+        except Exception:
+            self._session.rollback()
+            raise
+
+    def revoke_all_other_sessions(
+        self,
+        *,
+        user_id: UUID,
+        current_session_id: UUID,
+        now: datetime | None = None,
+    ) -> int:
+        """Atomically revoke other sessions using a valid acting session."""
+
+        current_time = normalize_datetime(now or datetime.now(UTC))
+
+        try:
+            acting_session_valid = self._repository.ensure_active_for_management(
+                session_id=current_session_id,
+                user_id=user_id,
+                now=current_time,
+            )
+
+            if not acting_session_valid:
+                raise InvalidSessionManagementError("Authentication session is no longer valid.")
+
+            revoked_count = self._repository.revoke_other_sessions(
+                user_id=user_id,
+                exclude_session_id=current_session_id,
+                now=current_time,
+            )
+
+            self._session.commit()
+
+            return revoked_count
+
         except Exception:
             self._session.rollback()
             raise

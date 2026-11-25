@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -21,6 +23,7 @@ from app.services.auth_sessions import (
     AuthSessionService,
     InvalidRefreshTokenError,
 )
+from app.services.auth_sessions import CurrentSessionRevocationError
 
 
 @pytest.fixture
@@ -443,3 +446,171 @@ def test_concurrent_mobile_refresh_allows_only_one_rotation(
 
     finally:
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# M9.3 — Session Management Service
+# ---------------------------------------------------------------------------
+
+
+def test_list_active_sessions_places_current_first(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    first = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    second = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.MOBILE,
+    )
+
+    sessions = service.list_active_sessions(
+        user_id=user_id,
+        current_session_id=first.session.id,
+    )
+
+    assert len(sessions) == 2
+    assert sessions[0].id == first.session.id
+    assert sessions[1].id == second.session.id
+
+
+def test_revoke_other_session_preserves_current(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    current = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    other = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.MOBILE,
+    )
+
+    revoked = service.revoke_other_session(
+        user_id=user_id,
+        current_session_id=current.session.id,
+        target_session_id=other.session.id,
+    )
+
+    assert revoked is True
+
+    session.expire_all()
+
+    assert service.resolve(other.credential) is None
+    assert service.resolve(current.credential) is not None
+
+
+def test_revoke_current_session_raises_domain_error(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    current = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    with pytest.raises(CurrentSessionRevocationError):
+        service.revoke_other_session(
+            user_id=user_id,
+            current_session_id=current.session.id,
+            target_session_id=current.session.id,
+        )
+
+    assert service.resolve(current.credential) is not None
+
+
+def test_revoke_unknown_session_returns_false(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    current = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    revoked = service.revoke_other_session(
+        user_id=user_id,
+        current_session_id=current.session.id,
+        target_session_id=uuid4(),
+    )
+
+    assert revoked is False
+
+
+def test_revoke_all_other_sessions_preserves_current(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    current = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    other_web = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    other_mobile = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.MOBILE,
+    )
+
+    count = service.revoke_all_other_sessions(
+        user_id=user_id,
+        current_session_id=current.session.id,
+    )
+
+    assert count == 2
+
+    session.expire_all()
+
+    assert service.resolve(current.credential) is not None
+    assert service.resolve(other_web.credential) is None
+    assert service.resolve(other_mobile.credential) is None
+
+
+def test_revoke_all_other_sessions_is_idempotent(
+    session_environment,
+) -> None:
+    session, user_id = session_environment
+
+    service = make_service(session)
+
+    current = service.create(
+        user_id=user_id,
+        session_type=AuthSessionType.WEB,
+    )
+
+    first = service.revoke_all_other_sessions(
+        user_id=user_id,
+        current_session_id=current.session.id,
+    )
+
+    second = service.revoke_all_other_sessions(
+        user_id=user_id,
+        current_session_id=current.session.id,
+    )
+
+    assert first == 0
+    assert second == 0

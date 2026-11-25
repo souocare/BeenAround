@@ -1,5 +1,5 @@
 from typing import Annotated
-
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,8 @@ from app.db.session import get_db
 from app.models.auth_session import AuthSessionType
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.auth import (
+    AuthSessionResponse,
+    AuthSessionsResponse,
     AuthenticatedUserResponse,
     LoginRequest,
     LoginResponse,
@@ -23,11 +25,23 @@ from app.schemas.auth import (
     MobileRefreshRequest,
     MobileRefreshResponse,
 )
-from app.services.auth_sessions import AuthSessionService, InvalidRefreshTokenError
+from app.services.auth_sessions import (
+    AuthSessionService,
+    CurrentSessionRevocationError,
+    InvalidRefreshTokenError,
+    InvalidSessionManagementError,
+)
 from app.services.authentication import (
     AuthenticationService,
     InvalidCredentialsError,
 )
+from app.api.dependencies import (
+    CurrentApiAuthentication,
+    CurrentAuthentication,
+    CurrentMobileUser,
+    CurrentUser,
+)
+
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -272,3 +286,123 @@ def mobile_logout(
     )
 
     response.headers["Cache-Control"] = "no-store"
+
+
+@router.get(
+    "/sessions",
+    response_model=AuthSessionsResponse,
+)
+def list_active_sessions(
+    response: Response,
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+    settings: ApplicationSettings,
+) -> AuthSessionsResponse:
+    """List active sessions belonging to the authenticated user."""
+
+    service = AuthSessionService(
+        session=session,
+        repository=AuthSessionRepository(session),
+        idle_expire_days=settings.session_idle_expire_days,
+    )
+
+    sessions = service.list_active_sessions(
+        user_id=authentication.user.id,
+        current_session_id=authentication.auth_session.id,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return AuthSessionsResponse(
+        sessions=[
+            AuthSessionResponse(
+                id=item.id,
+                session_type=item.session_type.value,
+                created_at=item.created_at,
+                last_used_at=item.last_used_at,
+                expires_at=item.expires_at,
+                is_current=item.id == authentication.auth_session.id,
+            )
+            for item in sessions
+        ]
+    )
+
+
+@router.delete(
+    "/sessions/others",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def revoke_all_other_sessions(
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+    settings: ApplicationSettings,
+) -> None:
+    """Revoke all other sessions belonging to the current user."""
+
+    service = AuthSessionService(
+        session=session,
+        repository=AuthSessionRepository(session),
+        idle_expire_days=settings.session_idle_expire_days,
+    )
+
+    try:
+        revoked = service.revoke_other_session(
+            user_id=authentication.user.id,
+            current_session_id=authentication.auth_session.id,
+            target_session_id=session_id,
+        )
+
+    except CurrentSessionRevocationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Use Sign Out to end the current session.",
+        ) from error
+
+    except InvalidSessionManagementError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        ) from error
+
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found.",
+        )
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def revoke_session(
+    session_id: UUID,
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+    settings: ApplicationSettings,
+) -> None:
+    """Revoke one other active session owned by the authenticated user."""
+
+    service = AuthSessionService(
+        session=session,
+        repository=AuthSessionRepository(session),
+        idle_expire_days=settings.session_idle_expire_days,
+    )
+
+    try:
+        revoked = service.revoke_other_session(
+            user_id=authentication.user.id,
+            current_session_id=authentication.auth_session.id,
+            target_session_id=session_id,
+        )
+    except CurrentSessionRevocationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Use Sign Out to end the current session.",
+        ) from error
+
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found.",
+        )

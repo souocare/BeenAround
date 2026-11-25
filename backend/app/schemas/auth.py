@@ -2,6 +2,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from datetime import datetime
 
 
 class AuthenticatedUserResponse(BaseModel):
@@ -55,3 +56,24 @@ class MobileLogoutRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     refresh_token: str = Field(min_length=1, max_length=1024)
+
+
+class AuthSessionResponse(BaseModel):
+    """Public metadata for an authentication session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    session_type: Literal["web", "mobile"]
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime
+    is_current: bool
+
+
+class AuthSessionsResponse(BaseModel):
+    """Active authentication sessions belonging to the current user."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sessions: list[AuthSessionResponse]

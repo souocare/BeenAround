@@ -114,3 +114,92 @@ class AuthSessionRepository:
         result = self._session.execute(statement)
 
         return result.rowcount
+
+    def list_active_by_user(
+        self,
+        *,
+        user_id: UUID,
+        now: datetime,
+    ) -> list[AuthSession]:
+        """List non-revoked, non-expired sessions for one user."""
+
+        statement = (
+            select(AuthSession)
+            .where(
+                AuthSession.user_id == user_id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            .order_by(
+                AuthSession.created_at.desc(),
+                AuthSession.id.desc(),
+            )
+        )
+
+        return list(self._session.scalars(statement))
+
+    def revoke_active_for_user(
+        self,
+        *,
+        session_id: UUID,
+        user_id: UUID,
+        exclude_session_id: UUID,
+        now: datetime,
+    ) -> bool:
+        """Atomically revoke an active session owned by the user.
+
+        The current session is explicitly excluded.
+
+        The caller owns the transaction.
+        """
+
+        statement = (
+            update(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.user_id == user_id,
+                AuthSession.id != exclude_session_id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
+        result = self._session.execute(statement)
+
+        return result.rowcount == 1
+
+    def ensure_active_for_management(
+        self,
+        *,
+        session_id: UUID,
+        user_id: UUID,
+        now: datetime,
+    ) -> bool:
+        """Validate the acting session under SQLite's write reservation.
+
+        The conditional UPDATE acquires the transaction's write
+        reservation without changing session business data.
+
+        The caller must keep the transaction open until its session
+        management operation completes.
+        """
+
+        statement = (
+            update(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.user_id == user_id,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            .values(
+                expires_at=AuthSession.expires_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+        result = self._session.execute(statement)
+
+        return result.rowcount == 1
