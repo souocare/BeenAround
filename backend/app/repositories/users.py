@@ -38,3 +38,57 @@ def count_users(session: Session) -> int:
     """Return the total number of registered accounts."""
 
     return session.scalar(select(func.count(User.id))) or 0
+
+
+def list_users(
+    session: Session,
+    *,
+    search: str | None = None,
+    is_active: bool | None = None,
+    is_admin: bool | None = None,
+    limit: int = 25,
+    offset: int = 0,
+) -> tuple[list[User], int]:
+    """List registered users with optional filters and stable pagination."""
+
+    conditions = []
+
+    normalized_search = search.strip() if search is not None else ""
+
+    if normalized_search:
+        # Escape SQL LIKE wildcards so searches are treated literally.
+        escaped_search = (
+            normalized_search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+
+        pattern = f"%{escaped_search}%"
+
+        conditions.append(
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+            )
+        )
+
+    if is_active is not None:
+        conditions.append(User.is_active.is_(is_active))
+
+    if is_admin is not None:
+        conditions.append(User.is_admin.is_(is_admin))
+
+    total = session.scalar(select(func.count()).select_from(User).where(*conditions)) or 0
+
+    users = list(
+        session.scalars(
+            select(User)
+            .where(*conditions)
+            .order_by(
+                func.lower(User.username),
+                User.id,
+            )
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    )
+
+    return users, total

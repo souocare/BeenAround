@@ -5,22 +5,63 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from app.services.auth_sessions import AuthSessionService
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.access_tokens import AccessTokenService
 from app.core.config import Settings, get_settings
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.db.base import Base
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
+from uuid import UUID
+
+from app.models.auth_session import AuthSession, AuthSessionType
+from app.services.user_administration import (
+    AdminSelfDeactivationError,
+    InvalidActingAdministratorError,
+    LastActiveAdministratorError,
+    set_admin_user_active,
+)
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from app.services.user_administration import (
+    AdminSelfDeactivationError,
+    InvalidActingAdministratorError,
+    LastActiveAdministratorError,
+    set_admin_user_active,
+)
+from app.services.user_administration import (
+    AdminSelfDemotionError,
+    InvalidActingAdministratorError,
+    LastActiveAdministratorError,
+    set_admin_user_privileges,
+)
+from app.schemas.admin import AdminUserPasswordResetRequest
+
+from app.services.user_administration import (
+    InvalidActingAdministratorSessionError,
+    reset_admin_user_password,
+)
+from app.services.user_administration import (
+    InvalidActingAdministratorSessionError,
+    revoke_admin_user_sessions,
+    create_admin_user,
+)
+from app.schemas.admin import AdminUserCreateRequest
 
 
 ADMIN_OVERVIEW_URL = "/api/v1/admin/overview"
+ADMIN_USERS_URL = "/api/v1/admin/users"
+ADMIN_PASSWORD_RESET_PATH = "/password-reset"
 
 TEST_PASSWORD = "correct-password-123"
 
@@ -159,6 +200,62 @@ def set_user_active(
         user.is_active = is_active
 
         session.commit()
+
+
+def create_test_user(
+    engine: Engine,
+    *,
+    username: str,
+    email: str | None = None,
+    is_active: bool = True,
+    is_admin: bool = False,
+) -> None:
+    """Insert an additional user for administrative listing tests."""
+
+    with Session(engine) as session:
+        session.add(
+            User(
+                username=username,
+                email=email,
+                display_name=username.title(),
+                password_hash=hash_password(TEST_PASSWORD),
+                is_active=is_active,
+                is_admin=is_admin,
+            )
+        )
+
+        session.commit()
+
+
+def get_test_user_id(engine: Engine, username: str) -> UUID:
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == username))
+
+        assert user is not None
+
+        return user.id
+
+
+def create_test_admin_session(
+    engine: Engine,
+    *,
+    administrator_id: UUID,
+) -> UUID:
+    """Create a real authenticated Web session for service-level tests."""
+
+    with Session(engine) as session:
+        service = AuthSessionService(
+            session=session,
+            repository=AuthSessionRepository(session),
+            idle_expire_days=30,
+        )
+
+        created = service.create(
+            user_id=administrator_id,
+            session_type=AuthSessionType.WEB,
+        )
+
+        return created.session.id
 
 
 # ---------------------------------------------------------------------------
@@ -535,4 +632,2117 @@ def test_admin_overview_counts_inactive_users(
 
     assert response.json() == {
         "users_count": 2,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Administrative user listing
+# ---------------------------------------------------------------------------
+
+
+def test_admin_users_requires_authentication(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 401
+
+
+def test_admin_users_rejects_regular_web_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "regularuser")
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 403
+
+
+def test_admin_users_rejects_regular_mobile_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    headers = login_mobile(client, "regularuser")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_users_allows_web_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+
+    assert body["total"] == 2
+
+    assert body["limit"] == 25
+
+    assert body["offset"] == 0
+
+    assert len(body["items"]) == 2
+
+
+def test_admin_users_allows_mobile_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    headers = login_mobile(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json()["total"] == 2
+
+
+def test_admin_users_searches_username_case_insensitively(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "REGULAR"},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+
+    assert body["items"][0]["username"] == "regularuser"
+
+
+def test_admin_users_searches_email_case_insensitively(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "ADMIN@EXAMPLE.COM"},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+
+    assert body["items"][0]["username"] == "admin"
+
+
+def test_admin_users_ignores_surrounding_search_whitespace(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "  REGULAR  "},
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["total"] == 1
+
+
+def test_admin_users_treats_search_wildcards_literally(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "%"},
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["total"] == 0
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "_"},
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["total"] == 0
+
+
+def test_admin_users_filters_active_accounts(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="inactiveuser",
+        is_active=False,
+    )
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"is_active": "false"},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+
+    assert body["items"][0]["username"] == "inactiveuser"
+
+    assert body["items"][0]["is_active"] is False
+
+
+def test_admin_users_filters_administrators(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"is_admin": "true"},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+
+    assert body["items"][0]["username"] == "admin"
+
+    assert body["items"][0]["is_admin"] is True
+
+
+def test_admin_users_combines_filters(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="inactiveadmin",
+        is_active=False,
+        is_admin=True,
+    )
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={
+            "is_active": "false",
+            "is_admin": "true",
+        },
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+
+    assert body["items"][0]["username"] == "inactiveadmin"
+
+
+def test_admin_users_supports_stable_pagination(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    for username in ("alice", "bob", "charlie"):
+        create_test_user(
+            engine,
+            username=username,
+        )
+
+    login_web(client, "admin")
+
+    first_page = client.get(
+        ADMIN_USERS_URL,
+        params={
+            "limit": 2,
+            "offset": 0,
+        },
+    )
+
+    second_page = client.get(
+        ADMIN_USERS_URL,
+        params={
+            "limit": 2,
+            "offset": 2,
+        },
+    )
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+
+    first = first_page.json()
+    second = second_page.json()
+
+    assert first["total"] == 5
+    assert second["total"] == 5
+
+    assert [item["username"] for item in first["items"]] == [
+        "admin",
+        "alice",
+    ]
+
+    assert [item["username"] for item in second["items"]] == [
+        "bob",
+        "charlie",
+    ]
+
+
+def test_admin_users_returns_empty_page_beyond_total(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"offset": 100},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["items"] == []
+    assert body["total"] == 2
+    assert body["offset"] == 100
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"offset": -1},
+        {"limit": "invalid"},
+        {"is_admin": "invalid"},
+        {"is_active": "invalid"},
+        {"search": "a" * 201},
+    ],
+)
+def test_admin_users_rejects_invalid_parameters(
+    admin_client: tuple[TestClient, Engine, Settings],
+    params: dict[str, object],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_users_response_contains_only_allowed_fields(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert set(body) == {
+        "items",
+        "total",
+        "limit",
+        "offset",
+    }
+
+    assert len(body["items"]) == 2
+
+    expected_fields = {
+        "id",
+        "username",
+        "email",
+        "display_name",
+        "is_active",
+        "is_admin",
+        "created_at",
+    }
+
+    for user in body["items"]:
+        assert set(user) == expected_fields
+
+        assert user["id"]
+        assert user["created_at"]
+
+    assert TEST_PASSWORD not in response.text
+
+    assert "password_hash" not in response.text
+
+    assert "credential_hash" not in response.text
+
+    assert "access_token" not in response.text
+
+    assert "refresh_token" not in response.text
+
+
+def test_admin_users_response_disables_caching(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 200
+
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_admin_users_supports_null_email(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="noemail",
+        email=None,
+    )
+
+    login_web(client, "admin")
+
+    response = client.get(
+        ADMIN_USERS_URL,
+        params={"search": "noemail"},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["total"] == 1
+    assert body["items"][0]["email"] is None
+
+
+def test_demoted_administrator_cannot_list_users(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    initial = client.get(ADMIN_USERS_URL)
+
+    assert initial.status_code == 200
+
+    set_user_admin(
+        engine,
+        username="admin",
+        is_admin=False,
+    )
+
+    response = client.get(ADMIN_USERS_URL)
+
+    assert response.status_code == 403
+
+
+def test_admin_can_create_user_with_web_session(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json={
+            "username": "NewUser",
+            "email": "NEW@example.com",
+            "display_name": "New User",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    body = response.json()
+
+    assert body["username"] == "newuser"
+    assert body["email"] == "new@example.com"
+    assert body["display_name"] == "New User"
+    assert body["is_admin"] is False
+    assert body["is_active"] is True
+
+    assert set(body) == {
+        "id",
+        "username",
+        "email",
+        "display_name",
+        "is_active",
+        "is_admin",
+        "created_at",
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "newuser"))
+
+        assert user is not None
+
+        assert user.password_hash != TEST_PASSWORD
+
+        assert user.password_hash.startswith("$argon2")
+
+
+def test_admin_can_create_user_with_mobile_token(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    headers = login_mobile(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=headers,
+        json={
+            "username": "mobileuser",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    body = response.json()
+
+    assert body["username"] == "mobileuser"
+    assert body["email"] is None
+    assert body["display_name"] is None
+    assert body["is_admin"] is False
+    assert body["is_active"] is True
+
+
+def test_regular_user_cannot_create_accounts(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "regularuser")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json={
+            "username": "forbiddenuser",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 403
+
+    with Session(engine) as session:
+        assert session.scalar(select(User).where(User.username == "forbiddenuser")) is None
+
+
+def test_admin_creation_rejects_duplicate_username(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json={
+            "username": "REGULARUSER",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 409
+
+
+def test_admin_creation_rejects_duplicate_email(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json={
+            "username": "differentuser",
+            "email": "REGULAR@example.com",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "username": "ab",
+            "password": TEST_PASSWORD,
+        },
+        {
+            "username": "invalid username",
+            "password": TEST_PASSWORD,
+        },
+        {
+            "username": "validuser",
+            "password": "short",
+        },
+        {
+            "username": "validuser",
+            "email": "invalid-email",
+            "password": TEST_PASSWORD,
+        },
+        {
+            "username": "validuser",
+            "password": TEST_PASSWORD,
+            "is_admin": "invalid",
+        },
+        {
+            "username": "validuser",
+            "password": TEST_PASSWORD,
+            "password_hash": "injected",
+        },
+        {
+            "username": "validuser",
+            "password": TEST_PASSWORD,
+            "id": "550e8400-e29b-41d4-a716-446655440000",
+        },
+    ],
+)
+def test_admin_creation_rejects_invalid_payloads(
+    admin_client: tuple[TestClient, Engine, Settings],
+    payload: dict[str, object],
+) -> None:
+    client, _engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_can_create_another_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        headers=ORIGIN,
+        json={
+            "username": "secondadmin",
+            "password": TEST_PASSWORD,
+            "is_admin": True,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    body = response.json()
+
+    assert body["is_admin"] is True
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "secondadmin"))
+
+        assert user is not None
+        assert user.is_admin is True
+
+
+def test_admin_can_deactivate_regular_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/status",
+        headers=ORIGIN,
+        json={"is_active": False},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_active"] is False
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        user = session.get(User, target_id)
+
+        assert user is not None
+        assert user.is_active is False
+
+
+def test_admin_can_reactivate_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    set_user_active(
+        engine,
+        username="regularuser",
+        is_active=False,
+    )
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/status",
+        headers=ORIGIN,
+        json={"is_active": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_active"] is True
+
+
+def test_admin_cannot_deactivate_self(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{admin_id}/status",
+        headers=ORIGIN,
+        json={"is_active": False},
+    )
+
+    assert response.status_code == 409
+
+    with Session(engine) as session:
+        admin = session.get(User, admin_id)
+
+        assert admin is not None
+        assert admin.is_active is True
+
+
+def test_deactivation_revokes_all_target_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Create an authenticated Mobile session for the target.
+    mobile_headers = login_mobile(client, "regularuser")
+
+    # Create a Web session for the same target.
+    login_web(client, "regularuser")
+
+    # Restore the acting administrator's Web session.
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/status",
+        headers=ORIGIN,
+        json={"is_active": False},
+    )
+
+    assert response.status_code == 200
+
+    with Session(engine) as session:
+        sessions = list(
+            session.scalars(select(AuthSession).where(AuthSession.user_id == target_id))
+        )
+
+        assert len(sessions) >= 2
+        assert all(auth_session.revoked_at is not None for auth_session in sessions)
+
+    # Previously issued credentials must no longer authenticate.
+    rejected = client.get(
+        ADMIN_USERS_URL,
+        headers=mobile_headers,
+    )
+
+    assert rejected.status_code == 401
+
+
+def test_concurrent_admin_deactivations_preserve_active_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_a_id = get_test_user_id(engine, "admin")
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    admin_b_id = get_test_user_id(engine, "secondadmin")
+
+    admin_a_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_a_id,
+    )
+
+    admin_b_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_b_id,
+    )
+
+    barrier = Barrier(2)
+
+    def deactivate_other(
+        acting_id: UUID,
+        auth_session_id: UUID,
+        target_id: UUID,
+    ) -> str:
+        with Session(engine) as session:
+            barrier.wait(timeout=10)
+
+            try:
+                set_admin_user_active(
+                    session=session,
+                    administrator_id=acting_id,
+                    auth_session_id=auth_session_id,
+                    target_user_id=target_id,
+                    is_active=False,
+                )
+                return "success"
+
+            except (
+                LastActiveAdministratorError,
+                InvalidActingAdministratorError,
+                InvalidActingAdministratorSessionError,
+            ):
+                return "rejected"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_a = executor.submit(
+            deactivate_other,
+            admin_a_id,
+            admin_a_session_id,
+            admin_b_id,
+        )
+
+        future_b = executor.submit(
+            deactivate_other,
+            admin_b_id,
+            admin_b_session_id,
+            admin_a_id,
+        )
+
+        results = [
+            future_a.result(),
+            future_b.result(),
+        ]
+
+    assert sorted(results) == [
+        "rejected",
+        "success",
+    ]
+
+    with Session(engine) as session:
+        active_admins = session.scalar(
+            select(func.count(User.id)).where(
+                User.is_active.is_(True),
+                User.is_admin.is_(True),
+            )
+        )
+
+    assert active_admins == 1
+
+
+def test_deactivation_rolls_back_if_session_revocation_fails(
+    admin_client: tuple[TestClient, Engine, Settings],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_id,
+    )
+
+    def fail_revocation(
+        self: AuthSessionRepository,
+        *,
+        user_id: UUID,
+        now: datetime,
+    ) -> int:
+        raise RuntimeError("Simulated session revocation failure")
+
+    monkeypatch.setattr(
+        AuthSessionRepository,
+        "revoke_all_sessions",
+        fail_revocation,
+    )
+
+    with Session(engine) as session:
+        with pytest.raises(
+            RuntimeError,
+            match="Simulated session revocation failure",
+        ):
+            set_admin_user_active(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+                is_active=False,
+            )
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_active is True
+
+
+def test_admin_can_promote_regular_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": True},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_admin"] is True
+    assert response.json()["is_active"] is True
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_admin is True
+
+
+def test_admin_can_demote_another_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    target_id = get_test_user_id(engine, "secondadmin")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": False},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_admin"] is False
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_admin is False
+        assert target.is_active is True
+
+
+def test_administrator_cannot_demote_self(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{admin_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": False},
+    )
+
+    assert response.status_code == 409
+
+    with Session(engine) as session:
+        admin = session.get(User, admin_id)
+
+        assert admin is not None
+        assert admin.is_admin is True
+
+
+def test_admin_can_promote_inactive_account_without_activating_it(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="inactiveuser",
+        is_active=False,
+    )
+
+    target_id = get_test_user_id(engine, "inactiveuser")
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": True},
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["is_admin"] is True
+    assert body["is_active"] is False
+
+
+@pytest.mark.parametrize(
+    ("username", "requested_admin_status"),
+    [
+        ("admin", True),
+        ("regularuser", False),
+    ],
+)
+def test_admin_privilege_update_is_idempotent(
+    admin_client: tuple[TestClient, Engine, Settings],
+    username: str,
+    requested_admin_status: bool,
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, username)
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": requested_admin_status},
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json()["is_admin"] is requested_admin_status
+
+
+def test_demoted_administrator_loses_api_access_without_session_revocation(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    target_id = get_test_user_id(engine, "secondadmin")
+
+    second_admin_headers = login_mobile(
+        client,
+        "secondadmin",
+    )
+
+    # Confirm that the second administrator initially has access.
+    initial_response = client.get(
+        ADMIN_USERS_URL,
+        headers=second_admin_headers,
+    )
+
+    assert initial_response.status_code == 200
+
+    # Authenticate as the original administrator.
+    login_web(client, "admin")
+
+    response = client.patch(
+        f"{ADMIN_USERS_URL}/{target_id}/admin-status",
+        headers=ORIGIN,
+        json={"is_admin": False},
+    )
+
+    assert response.status_code == 200
+
+    # The previously valid Mobile session no longer provides
+    # administrative authorization.
+    denied_response = client.get(
+        ADMIN_USERS_URL,
+        headers=second_admin_headers,
+    )
+
+    assert denied_response.status_code == 403
+
+    # Verify that the underlying authentication session remains
+    # present and has not been revoked.
+    with Session(engine) as session:
+        auth_sessions = AuthSessionRepository(session).list_by_user(target_id)
+
+        assert auth_sessions
+        assert all(auth_session.revoked_at is None for auth_session in auth_sessions)
+
+
+def test_concurrent_admin_demotions_preserve_active_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_a_id = get_test_user_id(engine, "admin")
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    admin_b_id = get_test_user_id(engine, "secondadmin")
+
+    admin_a_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_a_id,
+    )
+
+    admin_b_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_b_id,
+    )
+
+    barrier = Barrier(2)
+
+    def demote_other(
+        acting_id: UUID,
+        auth_session_id: UUID,
+        target_id: UUID,
+    ) -> str:
+        with Session(engine) as session:
+            barrier.wait(timeout=10)
+
+            try:
+                set_admin_user_privileges(
+                    session=session,
+                    administrator_id=acting_id,
+                    auth_session_id=auth_session_id,
+                    target_user_id=target_id,
+                    is_admin=False,
+                )
+                return "success"
+
+            except (
+                LastActiveAdministratorError,
+                InvalidActingAdministratorError,
+            ):
+                return "rejected"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_a = executor.submit(
+            demote_other,
+            admin_a_id,
+            admin_a_session_id,
+            admin_b_id,
+        )
+
+        future_b = executor.submit(
+            demote_other,
+            admin_b_id,
+            admin_b_session_id,
+            admin_a_id,
+        )
+
+        results = [
+            future_a.result(),
+            future_b.result(),
+        ]
+
+    assert sorted(results) == [
+        "rejected",
+        "success",
+    ]
+
+    with Session(engine) as session:
+        active_admins = session.scalar(
+            select(func.count(User.id)).where(
+                User.is_active.is_(True),
+                User.is_admin.is_(True),
+            )
+        )
+
+    assert active_admins == 1
+
+
+def test_concurrent_deactivation_and_demotion_preserve_administrator(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_a_id = get_test_user_id(engine, "admin")
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    admin_b_id = get_test_user_id(engine, "secondadmin")
+
+    admin_a_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_a_id,
+    )
+
+    admin_b_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_b_id,
+    )
+
+    barrier = Barrier(2)
+
+    def deactivate_b() -> str:
+        with Session(engine) as session:
+            barrier.wait(timeout=10)
+
+            try:
+                set_admin_user_active(
+                    session=session,
+                    administrator_id=admin_a_id,
+                    auth_session_id=admin_a_session_id,
+                    target_user_id=admin_b_id,
+                    is_active=False,
+                )
+                return "success"
+
+            except (
+                LastActiveAdministratorError,
+                InvalidActingAdministratorError,
+            ):
+                return "rejected"
+
+    def demote_a() -> str:
+        with Session(engine) as session:
+            barrier.wait(timeout=10)
+
+            try:
+                set_admin_user_privileges(
+                    session=session,
+                    administrator_id=admin_b_id,
+                    auth_session_id=admin_b_session_id,
+                    target_user_id=admin_a_id,
+                    is_admin=False,
+                )
+                return "success"
+
+            except (
+                LastActiveAdministratorError,
+                InvalidActingAdministratorError,
+            ):
+                return "rejected"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_a = executor.submit(deactivate_b)
+        future_b = executor.submit(demote_a)
+
+        results = [
+            future_a.result(),
+            future_b.result(),
+        ]
+
+    assert sorted(results) == [
+        "rejected",
+        "success",
+    ]
+
+    with Session(engine) as session:
+        active_admins = session.scalar(
+            select(func.count(User.id)).where(
+                User.is_active.is_(True),
+                User.is_admin.is_(True),
+            )
+        )
+
+    assert active_admins == 1
+
+
+def test_admin_can_reset_user_password_with_web_session(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_web(client, "admin")
+
+    new_password = "new-secure-password-456"
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/password-reset",
+        headers=ORIGIN,
+        json={"new_password": new_password},
+    )
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.password_hash != new_password
+        assert verify_password(
+            new_password,
+            target.password_hash,
+        )
+
+        assert target.is_active is True
+        assert target.is_admin is False
+
+
+def test_admin_can_reset_password_with_mobile_token(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    headers = login_mobile(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/password-reset",
+        headers=headers,
+        json={
+            "new_password": "mobile-reset-password-456",
+        },
+    )
+
+    assert response.status_code == 204, response.text
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert verify_password(
+            "mobile-reset-password-456",
+            target.password_hash,
+        )
+
+
+def test_admin_cannot_reset_own_password(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{admin_id}/password-reset",
+        headers=ORIGIN,
+        json={
+            "new_password": "different-password-456",
+        },
+    )
+
+    assert response.status_code == 409
+
+    with Session(engine) as session:
+        admin = session.get(User, admin_id)
+
+        assert admin is not None
+        assert verify_password(
+            TEST_PASSWORD,
+            admin.password_hash,
+        )
+
+
+def test_admin_password_reset_rejects_password_reuse(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/password-reset",
+        headers=ORIGIN,
+        json={
+            "new_password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 422
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert verify_password(
+            TEST_PASSWORD,
+            target.password_hash,
+        )
+
+
+def test_admin_password_reset_revokes_all_target_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Create an authenticated Mobile session for the target.
+    old_mobile_headers = login_mobile(client, "regularuser")
+
+    # Create a Web session for the target.
+    login_web(client, "regularuser")
+
+    # Authenticate as the acting administrator.
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/password-reset",
+        headers=ORIGIN,
+        json={
+            "new_password": "new-password-after-reset-456",
+        },
+    )
+
+    assert response.status_code == 204
+
+    with Session(engine) as session:
+        sessions = AuthSessionRepository(session).list_by_user(target_id)
+
+        assert len(sessions) >= 2
+        assert all(auth_session.revoked_at is not None for auth_session in sessions)
+
+    # An existing Mobile access token must no longer authenticate.
+    rejected = client.get(
+        "/api/v1/account/me",
+        headers=old_mobile_headers,
+    )
+
+    assert rejected.status_code == 401
+
+
+def test_admin_password_reset_replaces_login_credentials(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_web(client, "admin")
+
+    new_password = "replacement-password-456"
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/password-reset",
+        headers=ORIGIN,
+        json={
+            "new_password": new_password,
+        },
+    )
+
+    assert response.status_code == 204
+
+    old_login = client.post(
+        "/api/v1/auth/login",
+        headers=ORIGIN,
+        json={
+            "login": "regularuser",
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/api/v1/auth/login",
+        headers=ORIGIN,
+        json={
+            "login": "regularuser",
+            "password": new_password,
+        },
+    )
+
+    assert new_login.status_code == 200
+
+
+def test_admin_password_reset_rolls_back_if_revocation_fails(
+    admin_client: tuple[TestClient, Engine, Settings],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Establish a real acting authentication session.
+    with Session(engine) as session:
+        from app.models.auth_session import AuthSessionType
+        from app.services.auth_sessions import AuthSessionService
+
+        repository = AuthSessionRepository(session)
+
+        created = AuthSessionService(
+            session=session,
+            repository=repository,
+            idle_expire_days=30,
+        ).create(
+            user_id=admin_id,
+            session_type=AuthSessionType.WEB,
+        )
+
+        auth_session_id = created.session.id
+
+    def fail_revocation(
+        self: AuthSessionRepository,
+        *,
+        user_id: UUID,
+        now: datetime,
+    ) -> int:
+        raise RuntimeError("Simulated session revocation failure")
+
+    monkeypatch.setattr(
+        AuthSessionRepository,
+        "revoke_all_sessions",
+        fail_revocation,
+    )
+
+    data = AdminUserPasswordResetRequest(
+        new_password="new-password-that-must-rollback",
+    )
+
+    with Session(engine) as session:
+        with pytest.raises(
+            RuntimeError,
+            match="Simulated session revocation failure",
+        ):
+            reset_admin_user_password(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+                data=data,
+            )
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert verify_password(
+            TEST_PASSWORD,
+            target.password_hash,
+        )
+
+
+def test_admin_password_reset_rejects_revoked_acting_session(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+
+    with Session(engine) as session:
+        from app.models.auth_session import AuthSessionType
+        from app.services.auth_sessions import AuthSessionService
+
+        repository = AuthSessionRepository(session)
+
+        service = AuthSessionService(
+            session=session,
+            repository=repository,
+            idle_expire_days=30,
+        )
+
+        created = service.create(
+            user_id=admin_id,
+            session_type=AuthSessionType.WEB,
+        )
+
+        auth_session_id = created.session.id
+
+        service.revoke(
+            session_id=auth_session_id,
+        )
+
+    with Session(engine) as session:
+        with pytest.raises(
+            InvalidActingAdministratorSessionError,
+        ):
+            reset_admin_user_password(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+                data=AdminUserPasswordResetRequest(
+                    new_password="another-secure-password-456",
+                ),
+            )
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert verify_password(
+            TEST_PASSWORD,
+            target.password_hash,
+        )
+
+
+def test_admin_can_revoke_all_target_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Create a Mobile session for the target.
+    mobile_headers = login_mobile(
+        client,
+        "regularuser",
+    )
+
+    # Create a Web session for the target.
+    login_web(client, "regularuser")
+
+    # Authenticate as the administrator.
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+
+    assert body == {
+        "revoked_count": 2,
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+
+    with Session(engine) as session:
+        sessions = AuthSessionRepository(session).list_by_user(target_id)
+
+        assert len(sessions) == 2
+
+        assert all(auth_session.revoked_at is not None for auth_session in sessions)
+
+    # Previously issued credentials must no longer authenticate.
+    rejected = client.get(
+        "/api/v1/account/me",
+        headers=mobile_headers,
+    )
+
+    assert rejected.status_code == 401
+
+
+def test_admin_session_revocation_is_idempotent(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    login_mobile(client, "regularuser")
+
+    login_web(client, "admin")
+
+    url = f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke"
+
+    first_response = client.post(
+        url,
+        headers=ORIGIN,
+    )
+
+    second_response = client.post(
+        url,
+        headers=ORIGIN,
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+
+    assert first_response.json() == {
+        "revoked_count": 1,
+    }
+
+    assert second_response.json() == {
+        "revoked_count": 0,
+    }
+
+
+def test_admin_cannot_revoke_own_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{admin_id}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 409
+
+    # The administrative session must remain valid.
+    follow_up = client.get(
+        ADMIN_USERS_URL,
+    )
+
+    assert follow_up.status_code == 200
+
+
+def test_mobile_admin_can_revoke_target_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Create a Web session for the target user.
+    login_web(client, "regularuser")
+
+    # Authenticate the acting administrator through Mobile.
+    admin_headers = login_mobile(
+        client,
+        "admin",
+    )
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers={
+            **admin_headers,
+            **ORIGIN,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json() == {
+        "revoked_count": 1,
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+
+    # The administrator's Mobile session must remain valid.
+    follow_up = client.get(
+        ADMIN_USERS_URL,
+        headers=admin_headers,
+    )
+
+    assert follow_up.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "authentication_type",
+    [
+        "web",
+        "mobile",
+    ],
+)
+def test_regular_user_cannot_revoke_other_user_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+    authentication_type: str,
+) -> None:
+    client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    if authentication_type == "web":
+        login_web(client, "regularuser")
+        headers = ORIGIN
+    else:
+        headers = login_mobile(
+            client,
+            "regularuser",
+        )
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{admin_id}/sessions/revoke",
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_session_revocation_requires_authentication(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 401
+
+
+def test_admin_session_revocation_rejects_unknown_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    from uuid import uuid4
+
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{uuid4()}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 404
+
+
+def test_admin_session_revocation_preserves_account(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+
+        original_password_hash = target.password_hash
+        original_username = target.username
+        original_email = target.email
+        original_admin_status = target.is_admin
+        original_active_status = target.is_active
+
+    login_mobile(client, "regularuser")
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+
+        assert target.password_hash == original_password_hash
+        assert target.username == original_username
+        assert target.email == original_email
+        assert target.is_admin == original_admin_status
+        assert target.is_active == original_active_status
+
+
+def test_admin_can_revoke_another_admin_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    create_test_user(
+        engine,
+        username="secondadmin",
+        is_admin=True,
+    )
+
+    target_id = get_test_user_id(
+        engine,
+        "secondadmin",
+    )
+
+    target_headers = login_mobile(
+        client,
+        "secondadmin",
+    )
+
+    login_web(client, "admin")
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["revoked_count"] == 1
+
+    # The target administrator loses authentication, not their role.
+    rejected = client.get(
+        ADMIN_USERS_URL,
+        headers=target_headers,
+    )
+
+    assert rejected.status_code == 401
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_admin is True
+        assert target.is_active is True
+
+
+def test_admin_session_revocation_rejects_revoked_acting_session(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+
+    with Session(engine) as session:
+        repository = AuthSessionRepository(session)
+
+        service = AuthSessionService(
+            session=session,
+            repository=repository,
+            idle_expire_days=30,
+        )
+
+        created = service.create(
+            user_id=admin_id,
+            session_type=AuthSessionType.WEB,
+        )
+
+        auth_session_id = created.session.id
+
+        service.revoke(
+            session_id=auth_session_id,
+        )
+
+    with Session(engine) as session:
+        with pytest.raises(
+            InvalidActingAdministratorSessionError,
+        ):
+            revoke_admin_user_sessions(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+            )
+
+
+def test_revoked_administrator_session_cannot_create_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_id,
+    )
+
+    with Session(engine) as session:
+        AuthSessionService(
+            session=session,
+            repository=AuthSessionRepository(session),
+            idle_expire_days=30,
+        ).revoke(session_id=auth_session_id)
+
+    with Session(engine) as session:
+        with pytest.raises(InvalidActingAdministratorSessionError):
+            create_admin_user(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                data=AdminUserCreateRequest(
+                    username="shouldnotexist",
+                    password=TEST_PASSWORD,
+                ),
+            )
+
+    with Session(engine) as session:
+        assert session.scalar(select(User).where(User.username == "shouldnotexist")) is None
+
+
+def test_revoked_administrator_session_cannot_deactivate_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_id,
+    )
+
+    with Session(engine) as session:
+        AuthSessionService(
+            session=session,
+            repository=AuthSessionRepository(session),
+            idle_expire_days=30,
+        ).revoke(session_id=auth_session_id)
+
+    with Session(engine) as session:
+        with pytest.raises(InvalidActingAdministratorSessionError):
+            set_admin_user_active(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+                is_active=False,
+            )
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_active is True
+
+
+def test_revoked_administrator_session_cannot_promote_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _client, engine, _ = admin_client
+
+    admin_id = get_test_user_id(engine, "admin")
+    target_id = get_test_user_id(engine, "regularuser")
+
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=admin_id,
+    )
+
+    with Session(engine) as session:
+        AuthSessionService(
+            session=session,
+            repository=AuthSessionRepository(session),
+            idle_expire_days=30,
+        ).revoke(session_id=auth_session_id)
+
+    with Session(engine) as session:
+        with pytest.raises(InvalidActingAdministratorSessionError):
+            set_admin_user_privileges(
+                session=session,
+                administrator_id=admin_id,
+                auth_session_id=auth_session_id,
+                target_user_id=target_id,
+                is_admin=True,
+            )
+
+    with Session(engine) as session:
+        target = session.get(User, target_id)
+
+        assert target is not None
+        assert target.is_admin is False
+
+def test_mobile_admin_can_revoke_sessions_without_origin_or_web_cookie(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    target_id = get_test_user_id(engine, "regularuser")
+
+    # Create a target Mobile session.
+    login_mobile(client, "regularuser")
+
+    # Authenticate the acting administrator through Mobile.
+    admin_headers = login_mobile(client, "admin")
+
+    # Native Mobile clients do not normally carry Web session cookies.
+    assert WEB_SESSION_COOKIE not in client.cookies
+
+    response = client.post(
+        f"{ADMIN_USERS_URL}/{target_id}/sessions/revoke",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json() == {
+        "revoked_count": 1,
     }

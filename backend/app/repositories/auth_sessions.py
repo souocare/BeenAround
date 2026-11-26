@@ -115,6 +115,33 @@ class AuthSessionRepository:
 
         return result.rowcount
 
+    def revoke_all_sessions(
+        self,
+        *,
+        user_id: UUID,
+        now: datetime,
+    ) -> int:
+        """Revoke all non-revoked sessions belonging to a user.
+
+        Includes both Web and Mobile sessions.
+
+        The caller owns the transaction.
+        """
+
+        statement = (
+            update(AuthSession)
+            .where(
+                AuthSession.user_id == user_id,
+                AuthSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+
+        result = self._session.execute(statement)
+
+        return result.rowcount
+
     def list_active_by_user(
         self,
         *,
@@ -203,3 +230,31 @@ class AuthSessionRepository:
         result = self._session.execute(statement)
 
         return result.rowcount == 1
+
+
+def revoke_all_sessions(
+    self,
+    *,
+    user_id: UUID,
+    now: datetime,
+) -> int:
+    """Revoke every non-revoked session belonging to a user.
+
+    Includes Web and Mobile sessions.
+
+    The caller owns the transaction.
+    """
+
+    statement = (
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == user_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+        .execution_options(synchronize_session=False)
+    )
+
+    result = self._session.execute(statement)
+
+    return result.rowcount
