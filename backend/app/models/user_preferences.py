@@ -24,6 +24,14 @@ class DistanceUnit(StrEnum):
     MILES = "mi"
 
 
+class CountryCountingSystem(StrEnum):
+    """User-selected country counting convention."""
+
+    UN_195 = "un195"
+    UN_197 = "un197"
+    ALL_TERRITORIES = "all_territories"
+
+
 class UserPreferences(Base):
     """Application preferences belonging to a single user."""
 
@@ -77,10 +85,16 @@ class UserPreferences(Base):
         server_default=DistanceUnit.KILOMETERS.value,
     )
 
-
-class CountryCountingSystem(StrEnum):
-    """User-selected country counting convention."""
-
-    UN_195 = "un195"
-    UN_197 = "un197"
-    ALL_TERRITORIES = "all_territories"
+    country_counting_system: Mapped[CountryCountingSystem] = mapped_column(
+        Enum(
+            CountryCountingSystem,
+            values_callable=lambda enum_type: [member.value for member in enum_type],
+            native_enum=False,
+            length=20,
+            create_constraint=True,
+            name="countrycountingsystem",
+        ),
+        nullable=False,
+        default=CountryCountingSystem.UN_195,
+        server_default=CountryCountingSystem.UN_195.value,
+    )

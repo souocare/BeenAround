@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.models.user_preferences import (
     AppearancePreference,
+    CountryCountingSystem,
     DistanceUnit,
     LanguagePreference,
 )
@@ -17,6 +18,7 @@ class UserPreferencesResponse(BaseModel):
     appearance: AppearancePreference
     language: LanguagePreference
     distance_unit: DistanceUnit
+    country_counting_system: CountryCountingSystem
 
 
 class UserPreferencesUpdateRequest(BaseModel):
@@ -27,6 +29,7 @@ class UserPreferencesUpdateRequest(BaseModel):
     appearance: AppearancePreference | None = None
     language: LanguagePreference | None = None
     distance_unit: DistanceUnit | None = None
+    country_counting_system: CountryCountingSystem | None = None
 
     @model_validator(mode="after")
     def reject_explicit_nulls(self) -> "UserPreferencesUpdateRequest":

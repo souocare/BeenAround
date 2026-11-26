@@ -14,6 +14,7 @@ from app.db.session import create_database_engine
 from app.models.user import User
 from app.models.user_preferences import (
     AppearancePreference,
+    CountryCountingSystem,
     DistanceUnit,
     LanguagePreference,
     UserPreferences,
@@ -78,6 +79,7 @@ def test_missing_preferences_return_defaults_without_creating_row(
         assert result.appearance == AppearancePreference.DARK
         assert result.language == LanguagePreference.ENGLISH
         assert result.distance_unit == DistanceUnit.KILOMETERS
+        assert result.country_counting_system == CountryCountingSystem.UN_195
 
         assert session.get(UserPreferences, user_id) is None
 
@@ -98,11 +100,13 @@ def test_first_patch_creates_preferences(
         assert result.appearance == AppearancePreference.LIGHT
         assert result.language == LanguagePreference.ENGLISH
         assert result.distance_unit == DistanceUnit.KILOMETERS
+        assert result.country_counting_system == CountryCountingSystem.UN_195
 
         persisted = session.get(UserPreferences, user_id)
 
         assert persisted is not None
         assert persisted.appearance == AppearancePreference.LIGHT
+        assert persisted.country_counting_system == CountryCountingSystem.UN_195
 
 
 def test_partial_patch_preserves_omitted_fields(
@@ -118,6 +122,7 @@ def test_partial_patch_preserves_omitted_fields(
             changes={
                 "appearance": "light",
                 "distance_unit": "mi",
+                "country_counting_system": "un197",
             },
         )
 
@@ -129,6 +134,7 @@ def test_partial_patch_preserves_omitted_fields(
         assert result.appearance == AppearancePreference.SYSTEM
         assert result.language == LanguagePreference.ENGLISH
         assert result.distance_unit == DistanceUnit.MILES
+        assert result.country_counting_system == CountryCountingSystem.UN_197
 
 
 def test_empty_patch_does_not_create_preferences(
@@ -291,3 +297,52 @@ def test_concurrent_first_patches_preserve_different_fields(
         )
 
         assert count == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("un195", CountryCountingSystem.UN_195),
+        ("un197", CountryCountingSystem.UN_197),
+        ("all_territories", CountryCountingSystem.ALL_TERRITORIES),
+    ],
+)
+def test_country_counting_system_can_be_updated(
+    preferences_environment,
+    value: str,
+    expected: CountryCountingSystem,
+) -> None:
+    engine, user_id, _ = preferences_environment
+
+    with Session(engine) as session:
+        service = make_service(session)
+
+        result = service.update_preferences(
+            user_id=user_id,
+            changes={"country_counting_system": value},
+        )
+
+        assert result.country_counting_system == expected
+        assert result.appearance == AppearancePreference.DARK
+        assert result.language == LanguagePreference.ENGLISH
+        assert result.distance_unit == DistanceUnit.KILOMETERS
+
+
+def test_country_counting_system_is_user_specific(
+    preferences_environment,
+) -> None:
+    engine, first_user_id, second_user_id = preferences_environment
+
+    with Session(engine) as session:
+        service = make_service(session)
+
+        service.update_preferences(
+            user_id=first_user_id,
+            changes={"country_counting_system": "all_territories"},
+        )
+
+        first = service.get_preferences(user_id=first_user_id)
+        second = service.get_preferences(user_id=second_user_id)
+
+        assert first.country_counting_system == CountryCountingSystem.ALL_TERRITORIES
+        assert second.country_counting_system == CountryCountingSystem.UN_195

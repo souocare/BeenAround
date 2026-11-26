@@ -12,6 +12,12 @@ from app.models.user_preferences import (
     LanguagePreference,
 )
 from app.repositories.user_preferences import UserPreferencesRepository
+from app.models.user_preferences import (
+    AppearancePreference,
+    CountryCountingSystem,
+    DistanceUnit,
+    LanguagePreference,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,12 +27,14 @@ class UserPreferenceValues:
     appearance: AppearancePreference
     language: LanguagePreference
     distance_unit: DistanceUnit
+    country_counting_system: CountryCountingSystem
 
 
 DEFAULT_PREFERENCES = UserPreferenceValues(
     appearance=AppearancePreference.DARK,
     language=LanguagePreference.ENGLISH,
     distance_unit=DistanceUnit.KILOMETERS,
+    country_counting_system=CountryCountingSystem.UN_195,
 )
 
 
@@ -58,6 +66,7 @@ class UserPreferencesService:
             appearance=preferences.appearance,
             language=preferences.language,
             distance_unit=preferences.distance_unit,
+            country_counting_system=preferences.country_counting_system,
         )
 
     def update_preferences(

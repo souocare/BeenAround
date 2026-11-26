@@ -85,3 +85,21 @@ def test_explicit_null_is_rejected(field_name: str) -> None:
 def test_unknown_fields_are_rejected() -> None:
     with pytest.raises(ValidationError):
         UserPreferencesUpdateRequest.model_validate({"user_id": "another-user"})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "un195",
+        "un197",
+        "all_territories",
+    ],
+)
+def test_country_counting_system_accepts_supported_values(
+    value: str,
+) -> None:
+    request = UserPreferencesUpdateRequest.model_validate({"country_counting_system": value})
+
+    assert request.changes() == {
+        "country_counting_system": value,
+    }

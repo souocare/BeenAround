@@ -49,6 +49,7 @@ class UserPreferencesRepository:
             "appearance": "dark",
             "language": "en",
             "distance_unit": "km",
+            "country_counting_system": "un195",
             **changes,
         }
 
