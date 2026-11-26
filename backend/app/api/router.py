@@ -15,6 +15,7 @@ from app.api.airlines import router as airlines_router
 from app.api.flights import router as flights_router
 from app.api.statistics import router as statistics_router
 from app.api.account import router as account_router
+from app.api.admin import router as admin_router
 
 
 api_router = APIRouter(prefix="/api/v1")
@@ -34,6 +35,7 @@ api_router.include_router(airlines_router)
 api_router.include_router(flights_router)
 api_router.include_router(statistics_router)
 api_router.include_router(account_router)
+api_router.include_router(admin_router)
 
 
 @api_router.get("/health")

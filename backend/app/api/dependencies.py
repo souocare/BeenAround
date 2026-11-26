@@ -180,8 +180,8 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_admin(user: CurrentUser) -> User:
-    """Require an authenticated administrator."""
+def _ensure_admin(user: User) -> User:
+    """Require administrator privileges for an authenticated user."""
 
     if not user.is_admin:
         raise HTTPException(
@@ -190,6 +190,12 @@ def require_admin(user: CurrentUser) -> User:
         )
 
     return user
+
+
+def require_admin(user: CurrentUser) -> User:
+    """Require an authenticated Web administrator."""
+
+    return _ensure_admin(user)
 
 
 AdminUser = Annotated[User, Depends(require_admin)]
@@ -263,3 +269,12 @@ CurrentApiUser = Annotated[
     User,
     Depends(get_current_api_user),
 ]
+
+
+def require_api_admin(user: CurrentApiUser) -> User:
+    """Require an administrator authenticated through Web or Mobile."""
+
+    return _ensure_admin(user)
+
+
+AdminApiUser = Annotated[User, Depends(require_api_admin)]
