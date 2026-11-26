@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../application/continent_assignments_cubit.dart';
 import '../../application/continent_assignments_state.dart';
 import '../../domain/continent_assignment.dart';
+import '../../../../app/widgets/country_flag.dart';
+import '../../../../core/presentation/widgets/adaptive_settings_dropdown.dart';
 
 class ContinentAssignmentsSection extends StatelessWidget {
   const ContinentAssignmentsSection({super.key});
@@ -121,7 +123,8 @@ class _LoadedAssignments extends StatelessWidget {
                 index < state.assignments.length;
                 index++
               ) ...[
-                if (index > 0) const Divider(height: 1),
+                if (index > 0)
+                  const Divider(height: 1, indent: 52, endIndent: 16),
                 _AssignmentRow(
                   assignment: state.assignments[index],
                   enabled: !state.isSaving,
@@ -132,6 +135,19 @@ class _LoadedAssignments extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            'Choose how countries with different geographic '
+            'classifications are assigned to continents.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
 
@@ -158,102 +174,69 @@ class _AssignmentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final cubit = context.read<ContinentAssignmentsCubit>();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  assignment.countryName,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-
-              const SizedBox(width: 12),
-
-              if (isSaving)
-                const Padding(
-                  padding: EdgeInsets.only(right: 12),
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-
-              DropdownButton<String>(
-                key: ValueKey('continent-${assignment.countryCode}'),
-                value: assignment.effectiveContinent,
-                underline: const SizedBox.shrink(),
-                isDense: true,
-                items: [
-                  for (final continent in assignment.allowedContinents)
-                    DropdownMenuItem<String>(
-                      value: continent,
-                      child: Text(continent),
-                    ),
-                ],
-                onChanged: enabled
-                    ? (continent) {
-                        if (continent == null ||
-                            continent == assignment.effectiveContinent) {
-                          return;
-                        }
-
-                        unawaited(
-                          cubit.setAssignment(
-                            countryCode: assignment.countryCode,
-                            continent: continent,
-                          ),
-                        );
-                      }
-                    : null,
-              ),
-            ],
+          CountryFlag(
+            countryCode: assignment.countryCode,
+            size: 24,
+            showBackground: false,
           ),
 
-          if (assignment.isOverridden) ...[
-            const SizedBox(height: 6),
+          const SizedBox(width: 12),
 
-            Row(
-              children: [
-                Icon(Icons.tune_outlined, size: 14, color: colors.primary),
-
-                const SizedBox(width: 6),
-
-                Text(
-                  'Customized',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.primary,
-                  ),
-                ),
-
-                const Spacer(),
-
-                TextButton(
-                  key: ValueKey('reset-${assignment.countryCode}'),
-                  onPressed: enabled
-                      ? () {
-                          unawaited(
-                            cubit.resetAssignment(
-                              countryCode: assignment.countryCode,
-                            ),
-                          );
-                        }
-                      : null,
-                  child: const Text('Reset'),
-                ),
-              ],
+          Expanded(
+            child: Text(
+              assignment.countryName,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
             ),
+          ),
+
+          const SizedBox(width: 8),
+
+          if (isSaving) ...[
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+
+            const SizedBox(width: 8),
           ],
+
+          AdaptiveSettingsDropdown<String>(
+            key: ValueKey('continent-${assignment.countryCode}'),
+            value: assignment.effectiveContinent,
+            semanticLabel: '${assignment.countryName} continent',
+            options: [
+              for (final continent in assignment.allowedContinents)
+                AdaptiveSettingsOption<String>(
+                  value: continent,
+                  label: continent,
+                ),
+            ],
+            onChanged: enabled
+                ? (continent) {
+                    if (continent == assignment.effectiveContinent) {
+                      return;
+                    }
+
+                    unawaited(
+                      cubit.setAssignment(
+                        countryCode: assignment.countryCode,
+                        continent: continent,
+                      ),
+                    );
+                  }
+                : null,
+          ),
         ],
       ),
     );

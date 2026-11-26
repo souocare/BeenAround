@@ -1,3 +1,4 @@
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
 import 'package:beenaround/features/preferences/application/preferences_state.dart';
 import 'package:beenaround/features/preferences/domain/user_preferences.dart';
@@ -115,11 +116,12 @@ void main() {
     expect(find.text('CONTINENT ASSIGNMENTS'), findsOneWidget);
 
     // The counting system is now functional, not a placeholder.
-    expect(find.text('UN (195)'), findsOneWidget);
+    expect(find.text('Country System'), findsOneWidget);
 
-    expect(find.text('UN + Kosovo + Taiwan (197)'), findsOneWidget);
-
-    expect(find.text('UN + All Territories'), findsOneWidget);
+    expect(
+      find.byType(AdaptiveSettingsDropdown<CountryCountingSystem>),
+      findsOneWidget,
+    );
     expect(
       find.text('No configurable continent assignments available.'),
       findsOneWidget,

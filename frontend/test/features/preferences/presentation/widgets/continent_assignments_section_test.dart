@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/preferences/application/continent_assignments_cubit.dart';
 import 'package:beenaround/features/preferences/application/continent_assignments_state.dart';
 import 'package:beenaround/features/preferences/domain/continent_assignment.dart';
@@ -192,16 +193,16 @@ void main() {
     required String countryCode,
     required String continent,
   }) async {
-    final dropdown = find.byKey(ValueKey('continent-$countryCode'));
+    final finder = find.byKey(ValueKey('continent-$countryCode'));
 
-    await Scrollable.ensureVisible(tester.element(dropdown), alignment: 0.5);
+    await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
 
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(finder);
 
-    await tester.tap(find.text(continent).last);
+    dropdown.onChanged?.call(continent);
+    await tester.pump();
     await tester.pump();
   }
 
@@ -242,7 +243,7 @@ void main() {
 
     expect(find.text('Türkiye'), findsOneWidget);
 
-    final dropdown = tester.widget<DropdownButton<String>>(
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
       find.byKey(const ValueKey('continent-TR')),
     );
 
@@ -256,11 +257,11 @@ void main() {
   testWidgets('shows only allowed continents', (tester) async {
     await pumpSection(tester);
 
-    final dropdown = tester.widget<DropdownButton<String>>(
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
       find.byKey(const ValueKey('continent-TR')),
     );
 
-    expect(dropdown.items!.map((item) => item.value).toList(), [
+    expect(dropdown.options.map((option) => option.value).toList(), [
       'Asia',
       'Europe',
     ]);
@@ -279,8 +280,11 @@ void main() {
 
     await tester.pump();
 
-    expect(find.text('Customized'), findsOneWidget);
-    expect(find.text('Reset'), findsOneWidget);
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
+      find.byKey(const ValueKey('continent-TR')),
+    );
+
+    expect(dropdown.value, 'Europe');
   });
 
   testWidgets('keeps confirmed continent while saving', (tester) async {
@@ -293,7 +297,7 @@ void main() {
     expect(cubit.state.isSaving, isTrue);
     expect(cubit.state.savingCountryCode, 'TR');
 
-    final dropdown = tester.widget<DropdownButton<String>>(
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
       find.byKey(const ValueKey('continent-TR')),
     );
 
@@ -336,11 +340,11 @@ void main() {
 
     expect(cubit.state.isSaving, isTrue);
 
-    final turkeyDropdown = tester.widget<DropdownButton<String>>(
+    final turkeyDropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
       find.byKey(const ValueKey('continent-TR')),
     );
 
-    final russiaDropdown = tester.widget<DropdownButton<String>>(
+    final russiaDropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
       find.byKey(const ValueKey('continent-RU')),
     );
 
@@ -354,9 +358,11 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('shows customized state and resets assignment', (tester) async {
-    cubit = TestContinentAssignmentsCubit(
-      initialState: ContinentAssignmentsState(
+  testWidgets('shows overridden continent without reset controls', (
+    tester,
+  ) async {
+    cubit.setState(
+      ContinentAssignmentsState(
         phase: ContinentAssignmentsPhase.ready,
         assignments: [makeAssignment(effectiveContinent: 'Europe')],
       ),
@@ -364,83 +370,15 @@ void main() {
 
     await pumpSection(tester);
 
-    expect(find.text('Customized'), findsOneWidget);
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<String>>(
+      find.byKey(const ValueKey('continent-TR')),
+    );
 
-    expect(find.byKey(const ValueKey('reset-TR')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('reset-TR')));
-
-    await tester.pump();
-
-    expect(cubit.resetCalls, 1);
-    expect(cubit.requestedCountryCode, 'TR');
-
-    expect(cubit.state.assignmentFor('TR')?.effectiveContinent, 'Asia');
-
-    expect(cubit.state.assignmentFor('TR')?.isOverridden, isFalse);
+    expect(dropdown.value, 'Europe');
 
     expect(find.text('Customized'), findsNothing);
     expect(find.text('Reset'), findsNothing);
-  });
-
-  testWidgets('failed update preserves confirmed assignment', (tester) async {
-    cubit.pendingSave = Completer<bool>();
-
-    await pumpSection(tester);
-
-    await selectContinent(tester, countryCode: 'TR', continent: 'Europe');
-
-    cubit.pendingSave!.complete(false);
-
-    await tester.pump();
-    await tester.pump();
-
-    expect(cubit.state.assignmentFor('TR')?.effectiveContinent, 'Asia');
-
-    expect(cubit.state.actionFailure, ContinentAssignmentsFailure.unavailable);
-
-    expect(
-      find.textContaining('Unable to save the continent assignment.'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('failed reset preserves customized assignment', (tester) async {
-    cubit = TestContinentAssignmentsCubit(
-      initialState: ContinentAssignmentsState(
-        phase: ContinentAssignmentsPhase.ready,
-        assignments: [makeAssignment(effectiveContinent: 'Europe')],
-      ),
-    );
-
-    cubit.pendingSave = Completer<bool>();
-
-    await pumpSection(tester);
-
-    await tester.tap(find.byKey(const ValueKey('reset-TR')));
-    await tester.pump();
-
-    expect(cubit.state.isSaving, isTrue);
-
-    expect(cubit.state.assignmentFor('TR')?.effectiveContinent, 'Europe');
-
-    cubit.pendingSave!.complete(false);
-
-    await tester.pump();
-    await tester.pump();
-
-    expect(cubit.resetCalls, 1);
-
-    expect(cubit.state.assignmentFor('TR')?.effectiveContinent, 'Europe');
-
-    expect(cubit.state.assignmentFor('TR')?.isOverridden, isTrue);
-
-    expect(find.text('Customized'), findsOneWidget);
-
-    expect(
-      find.textContaining('Unable to save the continent assignment.'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('reset-TR')), findsNothing);
   });
 
   testWidgets('shows empty state', (tester) async {

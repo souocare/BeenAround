@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/presentation/widgets/adaptive_settings_dropdown.dart';
 import '../../application/preferences_cubit.dart';
 import '../../application/preferences_state.dart';
 import '../../domain/user_preferences.dart';
@@ -28,134 +29,81 @@ class CountryCountingSystemSection extends StatelessWidget {
           children: [
             Card(
               clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  _CountingOption(
-                    title: 'UN (195)',
-                    subtitle: 'UN members and observer states.',
-                    value: CountryCountingSystem.un195,
-                    selected: preferences.countryCountingSystem,
-                    enabled: canEdit,
-                  ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Country System',
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
 
-                  const Divider(height: 1),
+                    const SizedBox(width: 8),
 
-                  _CountingOption(
-                    title: 'UN + Kosovo + Taiwan (197)',
-                    subtitle: 'Includes Kosovo and Taiwan.',
-                    value: CountryCountingSystem.un197,
-                    selected: preferences.countryCountingSystem,
-                    enabled: canEdit,
-                  ),
+                    AdaptiveSettingsDropdown<CountryCountingSystem>(
+                      value: preferences.countryCountingSystem,
+                      semanticLabel: 'Country counting standard',
+                      options: const [
+                        AdaptiveSettingsOption(
+                          value: CountryCountingSystem.un195,
+                          label: 'UN (195)',
+                        ),
+                        AdaptiveSettingsOption(
+                          value: CountryCountingSystem.un197,
+                          label: 'UN + Kosovo + Taiwan',
+                        ),
+                        AdaptiveSettingsOption(
+                          value: CountryCountingSystem.allTerritories,
+                          label: 'UN + All Territories',
+                        ),
+                      ],
+                      onChanged: canEdit
+                          ? (value) {
+                              unawaited(
+                                context
+                                    .read<PreferencesCubit>()
+                                    .updateCountryCountingSystem(value),
+                              );
+                            }
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
-                  const Divider(height: 1),
+            const SizedBox(height: 8),
 
-                  _CountingOption(
-                    title: 'UN + All Territories',
-                    subtitle:
-                        'Includes all available countries and territories.',
-                    value: CountryCountingSystem.allTerritories,
-                    selected: preferences.countryCountingSystem,
-                    enabled: canEdit,
-                  ),
-                ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Choose which countries and territories '
+                'are included in your country count.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
 
             if (state.isSaving) ...[
-              const SizedBox(height: 8),
-
+              const SizedBox(height: 12),
               const LinearProgressIndicator(minHeight: 2),
             ],
 
             if (state.actionFailure != null) ...[
               const SizedBox(height: 12),
-
               const _CountingSaveError(),
             ],
           ],
         );
       },
-    );
-  }
-}
-
-class _CountingOption extends StatelessWidget {
-  const _CountingOption({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.selected,
-    required this.enabled,
-  });
-
-  final String title;
-  final String subtitle;
-
-  final CountryCountingSystem value;
-  final CountryCountingSystem selected;
-
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    final isSelected = value == selected;
-
-    return InkWell(
-      onTap: enabled
-          ? () {
-              unawaited(
-                context.read<PreferencesCubit>().updateCountryCountingSystem(
-                  value,
-                ),
-              );
-            }
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: isSelected ? colors.primary : colors.onSurface,
-                    ),
-                  ),
-
-                  const SizedBox(height: 5),
-
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(width: 12),
-
-            Icon(
-              isSelected
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              color: isSelected ? colors.primary : colors.onSurfaceVariant,
-              size: 23,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
 import 'package:beenaround/features/preferences/application/preferences_state.dart';
 import 'package:beenaround/features/preferences/domain/preferences_failure.dart';
@@ -130,36 +131,47 @@ void main() {
     );
   }
 
-  Future<void> selectOption(WidgetTester tester, String title) async {
-    final finder = find.text(title);
+  Future<void> selectOption(
+    WidgetTester tester,
+    CountryCountingSystem system,
+  ) async {
+    final dropdown = tester
+        .widget<AdaptiveSettingsDropdown<CountryCountingSystem>>(
+          find.byType(AdaptiveSettingsDropdown<CountryCountingSystem>),
+        );
 
-    await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+    dropdown.onChanged?.call(system);
 
-    // Do not use pumpAndSettle here: a save may be pending,
-    // with an indeterminate progress indicator animating.
-    await tester.pump(const Duration(milliseconds: 300));
-
-    await tester.tap(finder);
     await tester.pump();
   }
 
-  testWidgets('shows all three counting systems', (tester) async {
+  testWidgets('provides all three counting systems', (tester) async {
     await pumpSection(tester);
 
-    expect(find.text('UN (195)'), findsOneWidget);
-    expect(find.text('UN + Kosovo + Taiwan (197)'), findsOneWidget);
-    expect(find.text('UN + All Territories'), findsOneWidget);
+    final dropdown = tester
+        .widget<AdaptiveSettingsDropdown<CountryCountingSystem>>(
+          find.byType(AdaptiveSettingsDropdown<CountryCountingSystem>),
+        );
 
-    expect(
-      cubit.state.preferences?.countryCountingSystem,
+    expect(dropdown.value, CountryCountingSystem.un195);
+
+    expect(dropdown.options.map((option) => option.value).toList(), [
       CountryCountingSystem.un195,
-    );
+      CountryCountingSystem.un197,
+      CountryCountingSystem.allTerritories,
+    ]);
+
+    expect(dropdown.options.map((option) => option.label).toList(), [
+      'UN (195)',
+      'UN + Kosovo + Taiwan',
+      'UN + All Territories',
+    ]);
   });
 
   testWidgets('selecting another system requests update', (tester) async {
     await pumpSection(tester);
 
-    await selectOption(tester, 'UN + Kosovo + Taiwan (197)');
+    await selectOption(tester, CountryCountingSystem.un197);
 
     expect(cubit.updateCalls, 1);
     expect(cubit.requestedSystem, CountryCountingSystem.un197);
@@ -175,7 +187,7 @@ void main() {
   ) async {
     await pumpSection(tester);
 
-    await selectOption(tester, 'UN (195)');
+    await selectOption(tester, CountryCountingSystem.un195);
 
     expect(cubit.updateCalls, 0);
   });
@@ -185,7 +197,7 @@ void main() {
 
     await pumpSection(tester);
 
-    await selectOption(tester, 'UN + Kosovo + Taiwan (197)');
+    await selectOption(tester, CountryCountingSystem.un197);
 
     expect(cubit.state.isSaving, isTrue);
 
@@ -213,11 +225,11 @@ void main() {
 
     await pumpSection(tester);
 
-    await selectOption(tester, 'UN + Kosovo + Taiwan (197)');
+    await selectOption(tester, CountryCountingSystem.un197);
 
     expect(cubit.state.isSaving, isTrue);
 
-    await selectOption(tester, 'UN + All Territories');
+    await selectOption(tester, CountryCountingSystem.allTerritories);
 
     expect(cubit.updateCalls, 1);
 
@@ -236,7 +248,7 @@ void main() {
 
     await pumpSection(tester);
 
-    await selectOption(tester, 'UN + All Territories');
+    await selectOption(tester, CountryCountingSystem.allTerritories);
 
     cubit.pendingSave!.complete(false);
 
