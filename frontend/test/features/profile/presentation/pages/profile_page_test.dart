@@ -84,6 +84,11 @@ class TestPreferencesCubit extends Cubit<PreferencesState>
   }
 
   @override
+  Future<void> updateCountryCountingSystem(
+    CountryCountingSystem countryCountingSystem,
+  ) async {}
+
+  @override
   Future<void> updateLanguage(LanguagePreference language) async {
     final current = state.preferences!;
 

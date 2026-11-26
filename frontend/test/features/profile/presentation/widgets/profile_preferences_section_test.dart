@@ -53,6 +53,11 @@ class TestPreferencesCubit extends Cubit<PreferencesState>
     await _save(distanceUnit: distanceUnit);
   }
 
+  @override
+  Future<void> updateCountryCountingSystem(
+    CountryCountingSystem countryCountingSystem,
+  ) async {}
+
   Future<void> _save({
     AppearancePreference? appearance,
     DistanceUnit? distanceUnit,
