@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
 import 'package:beenaround/features/preferences/application/preferences_state.dart';
 import 'package:beenaround/features/preferences/domain/preferences_failure.dart';
@@ -161,6 +162,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  AdaptiveSettingsDropdown<DistanceUnit> distanceDropdown(WidgetTester tester) {
+    return tester.widget<AdaptiveSettingsDropdown<DistanceUnit>>(
+      find.byKey(const ValueKey('distance-unit-dropdown')),
+    );
+  }
+
   void setReady({
     AppearancePreference appearance = AppearancePreference.dark,
     DistanceUnit distanceUnit = DistanceUnit.km,
@@ -222,11 +229,19 @@ void main() {
 
     expect(find.text('English'), findsOneWidget);
 
-    final segmented = tester.widget<SegmentedButton<DistanceUnit>>(
-      find.byType(SegmentedButton<DistanceUnit>),
-    );
+    final dropdown = distanceDropdown(tester);
 
-    expect(segmented.selected, {DistanceUnit.mi});
+    expect(dropdown.value, DistanceUnit.mi);
+
+    expect(dropdown.options.map((option) => option.value).toList(), [
+      DistanceUnit.km,
+      DistanceUnit.mi,
+    ]);
+
+    expect(dropdown.options.map((option) => option.label).toList(), [
+      'Kilometers',
+      'Miles',
+    ]);
 
     final lightOption = tester.widget<ThemeOption>(
       find.widgetWithText(ThemeOption, 'Light'),
@@ -357,27 +372,83 @@ void main() {
 
     await pumpSection(tester);
 
-    final milesFinder = find.text('Miles');
+    final dropdownFinder = find.byKey(const ValueKey('distance-unit-dropdown'));
 
-    await makeVisible(tester, milesFinder);
+    await makeVisible(tester, dropdownFinder);
 
-    await tester.tap(milesFinder);
+    final dropdown = distanceDropdown(tester);
+
+    expect(dropdown.value, DistanceUnit.km);
+    expect(dropdown.onChanged, isNotNull);
+
+    // Simulate selection from the native menu.
+    dropdown.onChanged?.call(DistanceUnit.mi);
     await tester.pump();
+    await tester.pump();
+
+    expect(preferencesCubit.distanceUnitCalls, 1);
+
+    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.mi);
+
+    final updated = distanceDropdown(tester);
+
+    expect(updated.value, DistanceUnit.mi);
 
     expect(preferencesCubit.distanceUnitCalls, 1);
 
     expect(preferencesCubit.requestedDistanceUnit, DistanceUnit.mi);
 
     expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.mi);
-
-    final segmented = tester.widget<SegmentedButton<DistanceUnit>>(
-      find.byType(SegmentedButton<DistanceUnit>),
-    );
-
-    expect(segmented.selected, {DistanceUnit.mi});
   });
 
-  testWidgets('distance unit controls are disabled while saving', (
+  testWidgets('distance unit remains unchanged while saving', (tester) async {
+    setReady();
+
+    preferencesCubit.pendingSave = Completer<bool>();
+
+    await pumpSection(tester);
+
+    final dropdownFinder = find.byKey(const ValueKey('distance-unit-dropdown'));
+
+    await makeVisible(tester, dropdownFinder);
+
+    final dropdown = distanceDropdown(tester);
+
+    expect(dropdown.value, DistanceUnit.km);
+
+    dropdown.onChanged?.call(DistanceUnit.mi);
+
+    // Allow the Cubit state notification and BlocBuilder rebuild to complete.
+    await tester.pump();
+    await tester.pump();
+
+    expect(preferencesCubit.distanceUnitCalls, 1);
+    expect(preferencesCubit.requestedDistanceUnit, DistanceUnit.mi);
+
+    expect(preferencesCubit.state.isSaving, isTrue);
+
+    // The previous confirmed unit stays selected during the request.
+    final savingDropdown = distanceDropdown(tester);
+
+    expect(savingDropdown.value, DistanceUnit.km);
+    expect(savingDropdown.onChanged, isNull);
+
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    preferencesCubit.pendingSave!.complete(true);
+
+    await tester.pump();
+    await tester.pump();
+
+    expect(preferencesCubit.state.isSaving, isFalse);
+
+    final updatedDropdown = distanceDropdown(tester);
+
+    expect(updatedDropdown.value, DistanceUnit.mi);
+    expect(updatedDropdown.onChanged, isNotNull);
+  });
+
+  testWidgets('failed distance unit update preserves previous selection', (
     tester,
   ) async {
     setReady();
@@ -386,29 +457,56 @@ void main() {
 
     await pumpSection(tester);
 
-    final milesFinder = find.text('Miles');
+    final dropdownFinder = find.byKey(const ValueKey('distance-unit-dropdown'));
 
-    await makeVisible(tester, milesFinder);
+    await makeVisible(tester, dropdownFinder);
 
-    await tester.tap(milesFinder);
-    await tester.pump();
-
-    final segmented = tester.widget<SegmentedButton<DistanceUnit>>(
-      find.byType(SegmentedButton<DistanceUnit>),
-    );
-
-    expect(segmented.selected, {DistanceUnit.km});
-    expect(segmented.onSelectionChanged, isNull);
-
-    preferencesCubit.pendingSave!.complete(true);
+    distanceDropdown(tester).onChanged?.call(DistanceUnit.mi);
 
     await tester.pump();
 
-    final updated = tester.widget<SegmentedButton<DistanceUnit>>(
-      find.byType(SegmentedButton<DistanceUnit>),
+    expect(preferencesCubit.state.isSaving, isTrue);
+
+    preferencesCubit.pendingSave!.complete(false);
+
+    await tester.pump();
+    await tester.pump();
+
+    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.km);
+
+    expect(
+      preferencesCubit.state.actionFailure,
+      PreferencesFailure.unavailable,
     );
 
-    expect(updated.selected, {DistanceUnit.mi});
+    final dropdown = distanceDropdown(tester);
+
+    expect(dropdown.value, DistanceUnit.km);
+    expect(dropdown.onChanged, isNotNull);
+
+    expect(
+      find.text('Unable to save your preferences. Please try again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('disables distance dropdown while saving', (tester) async {
+    setReady();
+
+    preferencesCubit.setState(
+      PreferencesState(
+        phase: PreferencesPhase.ready,
+        preferences: UserPreferences.defaults,
+        isSaving: true,
+      ),
+    );
+
+    await pumpSection(tester);
+
+    final dropdown = distanceDropdown(tester);
+
+    expect(dropdown.value, DistanceUnit.km);
+    expect(dropdown.onChanged, isNull);
   });
 
   testWidgets('language is displayed without unsupported choices', (

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/preferences/presentation/navigation/open_country_count.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -250,42 +251,42 @@ class _DistanceUnitSetting extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(Icons.straighten_outlined, color: colors.onSurfaceVariant),
-
-              const SizedBox(width: 16),
-
-              Expanded(
-                child: Text(
-                  'Distance Unit',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+          Icon(
+            Icons.straighten_outlined,
+            size: 22,
+            color: colors.onSurfaceVariant,
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(width: 16),
 
-          SegmentedButton<DistanceUnit>(
-            segments: const [
-              ButtonSegment(value: DistanceUnit.km, label: Text('Kilometers')),
+          Expanded(
+            child: Text(
+              'Distance Unit',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
 
-              ButtonSegment(value: DistanceUnit.mi, label: Text('Miles')),
+          const SizedBox(width: 8),
+
+          AdaptiveSettingsDropdown<DistanceUnit>(
+            key: const ValueKey('distance-unit-dropdown'),
+            value: selectedUnit,
+            semanticLabel: 'Distance unit',
+            options: const [
+              AdaptiveSettingsOption<DistanceUnit>(
+                value: DistanceUnit.km,
+                label: 'Kilometers',
+              ),
+              AdaptiveSettingsOption<DistanceUnit>(
+                value: DistanceUnit.mi,
+                label: 'Miles',
+              ),
             ],
-            selected: {selectedUnit},
-            onSelectionChanged: enabled
-                ? (selection) {
-                    if (selection.isNotEmpty) {
-                      onChanged(selection.first);
-                    }
-                  }
-                : null,
+            onChanged: enabled ? onChanged : null,
           ),
         ],
       ),

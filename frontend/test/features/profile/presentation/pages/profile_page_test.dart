@@ -1,5 +1,6 @@
 import 'package:beenaround/app/theme/theme_cubit.dart';
 import 'package:beenaround/app/theme/theme_preference_repository.dart';
+import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/profile/presentation/pages/profile_page.dart';
 import 'package:beenaround/features/profile/presentation/widgets/theme_option.dart';
@@ -268,19 +269,19 @@ void main() {
 
     expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.km);
 
-    final milesOption = find.text('Miles');
+    final dropdownFinder = find.byKey(const ValueKey('distance-unit-dropdown'));
 
-    // Bring the option to the center of the scrollable viewport.
+    // Bring the dropdown into the visible viewport.
     await Scrollable.ensureVisible(
-      tester.element(milesOption),
+      tester.element(dropdownFinder),
       alignment: 0.5,
       alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
     );
 
     await tester.pumpAndSettle();
 
-    // Ensure the target is actually inside the visible viewport.
-    final rect = tester.getRect(milesOption);
+    // Ensure the dropdown is visible on screen.
+    final rect = tester.getRect(dropdownFinder);
 
     final screenHeight =
         tester.view.physicalSize.height / tester.view.devicePixelRatio;
@@ -288,18 +289,36 @@ void main() {
     expect(rect.top, greaterThanOrEqualTo(0));
     expect(rect.bottom, lessThanOrEqualTo(screenHeight));
 
-    await tester.tap(milesOption);
-    await tester.pumpAndSettle();
-
-    expect(preferencesCubit.distanceUnitUpdateCalls, 1);
-
-    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.mi);
-
-    // Confirm that the selected unit is reflected in the UI.
-    final segmentedButton = tester.widget<SegmentedButton<DistanceUnit>>(
-      find.byType(SegmentedButton<DistanceUnit>),
+    // Verify the initial value and available options.
+    final dropdown = tester.widget<AdaptiveSettingsDropdown<DistanceUnit>>(
+      dropdownFinder,
     );
 
-    expect(segmentedButton.selected, {DistanceUnit.mi});
+    expect(dropdown.value, DistanceUnit.km);
+    expect(dropdown.onChanged, isNotNull);
+
+    expect(dropdown.options.map((option) => option.value).toList(), [
+      DistanceUnit.km,
+      DistanceUnit.mi,
+    ]);
+
+    // Simulate a selection from the native iOS menu.
+    dropdown.onChanged?.call(DistanceUnit.mi);
+
+    // Allow the Cubit notification and BlocBuilder to rebuild.
+    await tester.pump();
+    await tester.pump();
+
+    // Verify that Profile requested the preference update.
+    expect(preferencesCubit.distanceUnitUpdateCalls, 1);
+
+    // Verify the confirmed preference.
+    expect(preferencesCubit.state.preferences?.distanceUnit, DistanceUnit.mi);
+
+    // Verify that the UI reflects the confirmed value.
+    final updatedDropdown = tester
+        .widget<AdaptiveSettingsDropdown<DistanceUnit>>(dropdownFinder);
+
+    expect(updatedDropdown.value, DistanceUnit.mi);
   });
 }
