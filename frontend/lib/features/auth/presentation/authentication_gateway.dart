@@ -57,6 +57,8 @@ import '../../preferences/presentation/appearance_theme_mapper.dart';
 import '../../../app/theme/theme_cubit.dart';
 import '../../preferences/application/preferences_state.dart';
 import '../../preferences/presentation/appearance_theme_mapper.dart';
+import '../../preferences/data/api_continent_assignments_repository.dart';
+import '../../preferences/domain/continent_assignments_repository.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -313,6 +315,10 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         ),
         RepositoryProvider<SessionsRepository>(
           create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<ContinentAssignmentsRepository>(
+          create: (_) =>
+              ApiContinentAssignmentsRepository(apiClient: widget.apiClient),
         ),
         RepositoryProvider<TripAssociationRepository>(
           create: (_) =>

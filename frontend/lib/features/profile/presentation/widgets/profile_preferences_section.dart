@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/features/preferences/presentation/navigation/open_country_count.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -135,10 +136,11 @@ class _LoadedPreferences extends StatelessWidget {
               },
             ),
 
-            const ProfileSettingsTile(
+            ProfileSettingsTile(
               icon: Icons.public_outlined,
               title: 'Country Count',
               subtitle: 'Country counting and continents.',
+              onTap: () => openCountryCount(context),
             ),
 
             const ProfileSettingsTile(
