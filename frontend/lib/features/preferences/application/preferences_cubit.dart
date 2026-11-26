@@ -183,6 +183,13 @@ class PreferencesCubit extends Cubit<PreferencesState> {
     return _updatePreferences(distanceUnit: distanceUnit);
   }
 
+  /// Updates the authenticated user's country counting system.
+  Future<void> updateCountryCountingSystem(
+    CountryCountingSystem countryCountingSystem,
+  ) {
+    return _updatePreferences(countryCountingSystem: countryCountingSystem);
+  }
+
   /// Updates the authenticated user's language preference.
   Future<void> updateLanguage(LanguagePreference language) {
     return _updatePreferences(language: language);
@@ -192,6 +199,7 @@ class PreferencesCubit extends Cubit<PreferencesState> {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   }) async {
     if (!_hasValidAuthentication() ||
         _operationInProgress ||
@@ -206,7 +214,10 @@ class PreferencesCubit extends Cubit<PreferencesState> {
     if ((appearance == null || appearance == currentPreferences.appearance) &&
         (language == null || language == currentPreferences.language) &&
         (distanceUnit == null ||
-            distanceUnit == currentPreferences.distanceUnit)) {
+            distanceUnit == currentPreferences.distanceUnit) &&
+        (countryCountingSystem == null ||
+            countryCountingSystem ==
+                currentPreferences.countryCountingSystem)) {
       return;
     }
 
@@ -230,6 +241,7 @@ class PreferencesCubit extends Cubit<PreferencesState> {
         appearance: appearance,
         language: language,
         distanceUnit: distanceUnit,
+        countryCountingSystem: countryCountingSystem,
       );
 
       if (!_isCurrent(

@@ -359,4 +359,173 @@ void main() {
 
     expect(repository.updateCalls, 0);
   });
+  test('country counting update uses server-confirmed response', () async {
+    repository.onGet = () async => UserPreferences.defaults;
+
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          expect(appearance, isNull);
+          expect(language, isNull);
+          expect(distanceUnit, isNull);
+          expect(countryCountingSystem, CountryCountingSystem.un197);
+
+          return UserPreferences.defaults.copyWith(
+            countryCountingSystem: CountryCountingSystem.un197,
+          );
+        };
+
+    await cubit.loadPreferences();
+
+    await cubit.updateCountryCountingSystem(CountryCountingSystem.un197);
+
+    expect(repository.updateCalls, 1);
+
+    expect(
+      cubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un197,
+    );
+
+    expect(cubit.state.preferences?.appearance, AppearancePreference.dark);
+    expect(cubit.state.preferences?.language, LanguagePreference.en);
+    expect(cubit.state.preferences?.distanceUnit, DistanceUnit.km);
+    expect(cubit.state.isSaving, isFalse);
+  });
+  test('unchanged country counting system skips repository update', () async {
+    repository.onGet = () async => UserPreferences.defaults;
+
+    await cubit.loadPreferences();
+
+    await cubit.updateCountryCountingSystem(CountryCountingSystem.un195);
+
+    expect(repository.updateCalls, 0);
+    expect(cubit.state.preferences, UserPreferences.defaults);
+    expect(cubit.state.isSaving, isFalse);
+  });
+  test('country counting update waits for server confirmation', () async {
+    final pending = Completer<UserPreferences>();
+
+    repository.onGet = () async => UserPreferences.defaults;
+
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) {
+          expect(countryCountingSystem, CountryCountingSystem.un197);
+          return pending.future;
+        };
+
+    await cubit.loadPreferences();
+
+    final operation = cubit.updateCountryCountingSystem(
+      CountryCountingSystem.un197,
+    );
+
+    expect(cubit.state.isSaving, isTrue);
+
+    expect(
+      cubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un195,
+    );
+
+    pending.complete(
+      UserPreferences.defaults.copyWith(
+        countryCountingSystem: CountryCountingSystem.un197,
+      ),
+    );
+
+    await operation;
+
+    expect(cubit.state.isSaving, isFalse);
+
+    expect(
+      cubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un197,
+    );
+  });
+  test('failed country counting update preserves confirmed value', () async {
+    repository.onGet = () async => UserPreferences.defaults;
+
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          throw const PreferencesException(PreferencesFailure.unavailable);
+        };
+
+    await cubit.loadPreferences();
+
+    await cubit.updateCountryCountingSystem(
+      CountryCountingSystem.allTerritories,
+    );
+
+    expect(cubit.state.phase, PreferencesPhase.ready);
+
+    expect(
+      cubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un195,
+    );
+
+    expect(cubit.state.actionFailure, PreferencesFailure.unavailable);
+    expect(cubit.state.isSaving, isFalse);
+  });
+  test('stale country counting update cannot overwrite new session', () async {
+    final pending = Completer<UserPreferences>();
+
+    repository.onGet = () async => UserPreferences.defaults;
+
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) =>
+            pending.future;
+
+    await cubit.loadPreferences();
+
+    final operation = cubit.updateCountryCountingSystem(
+      CountryCountingSystem.un197,
+    );
+
+    await authCubit.acceptLogin(const LoginResult(user: secondUser));
+
+    pending.complete(
+      UserPreferences.defaults.copyWith(
+        countryCountingSystem: CountryCountingSystem.un197,
+      ),
+    );
+
+    await operation;
+
+    expect(cubit.state.preferences, isNull);
+    expect(cubit.state.phase, PreferencesPhase.initial);
+  });
+  test('country counting update blocks concurrent updates', () async {
+    final pending = Completer<UserPreferences>();
+
+    repository.onGet = () async => UserPreferences.defaults;
+
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) =>
+            pending.future;
+
+    await cubit.loadPreferences();
+
+    final first = cubit.updateCountryCountingSystem(
+      CountryCountingSystem.un197,
+    );
+
+    expect(cubit.state.isSaving, isTrue);
+
+    await cubit.updateDistanceUnit(DistanceUnit.mi);
+
+    expect(repository.updateCalls, 1);
+
+    pending.complete(
+      UserPreferences.defaults.copyWith(
+        countryCountingSystem: CountryCountingSystem.un197,
+      ),
+    );
+
+    await first;
+
+    expect(
+      cubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un197,
+    );
+
+    expect(cubit.state.preferences?.distanceUnit, DistanceUnit.km);
+  });
 }
