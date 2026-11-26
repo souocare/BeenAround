@@ -1,11 +1,78 @@
+import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
+import 'package:beenaround/features/preferences/application/preferences_state.dart';
+import 'package:beenaround/features/preferences/domain/user_preferences.dart';
 import 'package:beenaround/features/preferences/presentation/pages/country_count_page.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class TestPreferencesCubit extends Cubit<PreferencesState>
+    implements PreferencesCubit {
+  TestPreferencesCubit({UserPreferences preferences = UserPreferences.defaults})
+    : super(
+        PreferencesState(
+          phase: PreferencesPhase.ready,
+          preferences: preferences,
+        ),
+      );
+
+  @override
+  Future<void> loadPreferences() async {}
+
+  @override
+  Future<void> updateAppearance(AppearancePreference appearance) async {}
+
+  @override
+  Future<void> updateDistanceUnit(DistanceUnit distanceUnit) async {}
+
+  @override
+  Future<void> updateLanguage(LanguagePreference language) async {}
+
+  @override
+  Future<void> updateCountryCountingSystem(
+    CountryCountingSystem countryCountingSystem,
+  ) async {
+    final current = state.preferences!;
+
+    emit(
+      PreferencesState(
+        phase: PreferencesPhase.ready,
+        preferences: current.copyWith(
+          countryCountingSystem: countryCountingSystem,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void clear() {
+    emit(const PreferencesState());
+  }
+}
+
 void main() {
+  late TestPreferencesCubit preferencesCubit;
+
+  setUp(() {
+    preferencesCubit = TestPreferencesCubit();
+  });
+
+  tearDown(() async {
+    await preferencesCubit.close();
+  });
+
+  Future<void> pumpPage(WidgetTester tester) async {
+    await tester.pumpWidget(
+      BlocProvider<PreferencesCubit>.value(
+        value: preferencesCubit,
+        child: const MaterialApp(home: CountryCountPage()),
+      ),
+    );
+  }
+
   testWidgets('shows Country Count page sections', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: CountryCountPage()));
+    await pumpPage(tester);
 
     expect(find.text('Country Count'), findsOneWidget);
 
@@ -13,13 +80,30 @@ void main() {
 
     expect(find.text('CONTINENT ASSIGNMENTS'), findsOneWidget);
 
-    expect(find.text('Country counting system'), findsOneWidget);
+    // The counting system is now functional, not a placeholder.
+    expect(find.text('UN (195)'), findsOneWidget);
 
+    expect(find.text('UN + Kosovo + Taiwan (197)'), findsOneWidget);
+
+    expect(find.text('UN + All Territories'), findsOneWidget);
+
+    // Continent assignments still use the temporary placeholder.
     expect(find.text('Continent assignments'), findsOneWidget);
   });
 
+  testWidgets('shows default country counting system', (tester) async {
+    await pumpPage(tester);
+
+    expect(
+      preferencesCubit.state.preferences?.countryCountingSystem,
+      CountryCountingSystem.un195,
+    );
+
+    expect(find.text('UN (195)'), findsOneWidget);
+  });
+
   testWidgets('shows future integration notice', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: CountryCountPage()));
+    await pumpPage(tester);
 
     expect(
       find.textContaining('Their effect on travel statistics and maps'),
@@ -29,23 +113,26 @@ void main() {
 
   testWidgets('shows back navigation when pushed', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              return Center(
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CountryCountPage(),
-                      ),
-                    );
-                  },
-                  child: const Text('Open Country Count'),
-                ),
-              );
-            },
+      BlocProvider<PreferencesCubit>.value(
+        value: preferencesCubit,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CountryCountPage(),
+                        ),
+                      );
+                    },
+                    child: const Text('Open Country Count'),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -54,7 +141,7 @@ void main() {
     await tester.tap(find.text('Open Country Count'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Country Count'), findsOneWidget);
+    expect(find.byType(CountryCountPage), findsOneWidget);
 
     expect(find.byTooltip('Back'), findsOneWidget);
 
@@ -62,6 +149,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Open Country Count'), findsOneWidget);
-    expect(find.text('Country Count'), findsNothing);
+
+    expect(find.byType(CountryCountPage), findsNothing);
   });
 }
