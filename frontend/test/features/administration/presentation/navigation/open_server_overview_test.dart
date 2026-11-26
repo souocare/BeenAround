@@ -1,0 +1,431 @@
+import 'dart:async';
+
+import 'package:beenaround/features/administration/application/admin_overview_cubit.dart';
+import 'package:beenaround/features/administration/domain/admin_overview.dart';
+import 'package:beenaround/features/administration/domain/administration_failure.dart';
+import 'package:beenaround/features/administration/domain/administration_repository.dart';
+import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
+import 'package:beenaround/features/administration/presentation/pages/server_overview_page.dart';
+import 'package:beenaround/features/auth/application/auth_cubit.dart';
+import 'package:beenaround/features/auth/data/login_repository.dart';
+import 'package:beenaround/features/auth/data/session_repository.dart';
+import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/auth/domain/mobile_session.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const adminUser = AuthenticatedUser(
+  id: 'admin-1',
+  username: 'admin',
+  displayName: 'Administrator',
+  isAdmin: true,
+);
+
+const secondAdmin = AuthenticatedUser(
+  id: 'admin-2',
+  username: 'secondadmin',
+  displayName: 'Second Administrator',
+  isAdmin: true,
+);
+
+const regularUser = AuthenticatedUser(
+  id: 'user-1',
+  username: 'regularuser',
+  displayName: 'Regular User',
+  isAdmin: false,
+);
+
+class FakeAdministrationRepository implements AdministrationRepository {
+  Future<AdminOverview> Function()? onGet;
+
+  int getCalls = 0;
+
+  @override
+  Future<AdminOverview> getOverview() {
+    getCalls++;
+
+    return onGet?.call() ?? Future.value(const AdminOverview(usersCount: 5));
+  }
+}
+
+class FakeSessionRepository implements SessionRepository {
+  @override
+  Future<AuthenticatedUser> getCurrentUser({String? accessToken}) async {
+    return adminUser;
+  }
+
+  @override
+  Future<MobileSession> refreshMobileSession(String refreshToken) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> logout({String? refreshToken}) async {}
+}
+
+void main() {
+  late FakeAdministrationRepository repository;
+  late AuthCubit authCubit;
+
+  setUp(() async {
+    repository = FakeAdministrationRepository();
+
+    authCubit = AuthCubit(
+      sessionRepository: FakeSessionRepository(),
+      tokenStorage: null,
+      isWeb: true,
+    );
+
+    await authCubit.acceptLogin(const LoginResult(user: adminUser));
+  });
+
+  tearDown(() async {
+    if (!authCubit.isClosed) {
+      await authCubit.close();
+    }
+  });
+
+  Future<void> pumpNavigationHost(WidgetTester tester) async {
+    await tester.pumpWidget(
+      RepositoryProvider<AdministrationRepository>.value(
+        value: repository,
+        child: BlocProvider<AuthCubit>.value(
+          value: authCubit,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  return Center(
+                    child: FilledButton(
+                      onPressed: () {
+                        unawaited(openServerOverview(context));
+                      },
+                      child: const Text('Open Server Overview'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> openPage(WidgetTester tester) async {
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsOneWidget);
+  }
+
+  testWidgets('opens Server Overview for authenticated administrator', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    expect(find.text('Registered Users'), findsOneWidget);
+
+    expect(find.text('5'), findsOneWidget);
+
+    expect(repository.getCalls, 1);
+  });
+
+  testWidgets('loads administrative information only when page opens', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+
+    expect(repository.getCalls, 0);
+
+    await openPage(tester);
+
+    expect(repository.getCalls, 1);
+  });
+
+  testWidgets('shows loading while administrative request is pending', (
+    tester,
+  ) async {
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await pumpNavigationHost(tester);
+
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ServerOverviewPage), findsOneWidget);
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    expect(find.text('Registered Users'), findsNothing);
+
+    pending.complete(const AdminOverview(usersCount: 8));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Registered Users'), findsOneWidget);
+
+    expect(find.text('8'), findsOneWidget);
+  });
+
+  testWidgets('shows failure and allows retry', (tester) async {
+    var calls = 0;
+
+    repository.onGet = () async {
+      calls++;
+
+      if (calls == 1) {
+        throw const AdministrationException(AdministrationFailure.unavailable);
+      }
+
+      return const AdminOverview(usersCount: 7);
+    };
+
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    expect(
+      find.text('Unable to connect to the server. Please try again.'),
+      findsOneWidget,
+    );
+
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Registered Users'), findsOneWidget);
+
+    expect(find.text('7'), findsOneWidget);
+
+    expect(repository.getCalls, 2);
+  });
+
+  testWidgets('403 hides administrative information without retry', (
+    tester,
+  ) async {
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.forbidden);
+    };
+
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    expect(find.textContaining('no longer have permission'), findsOneWidget);
+
+    expect(find.text('Registered Users'), findsNothing);
+
+    expect(find.text('Retry'), findsNothing);
+
+    expect(authCubit.state.isAuthenticated, isTrue);
+  });
+
+  testWidgets('401 hides administrative information', (tester) async {
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unauthorized);
+    };
+
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    expect(find.textContaining('no longer authorized'), findsOneWidget);
+
+    expect(find.text('Registered Users'), findsNothing);
+
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('closes page and disposes Cubit when navigating back', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    final pageContext = tester.element(find.byType(ServerOverviewPage));
+
+    final overviewCubit = pageContext.read<AdminOverviewCubit>();
+
+    expect(overviewCubit.isClosed, isFalse);
+
+    await tester.tap(find.byTooltip('Back'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    expect(find.text('Open Server Overview'), findsOneWidget);
+
+    expect(overviewCubit.isClosed, isTrue);
+  });
+
+  testWidgets('removes administrative route after logout', (tester) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    await tester.runAsync(() async {
+      await authCubit.logout();
+    });
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    expect(find.text('Registered Users'), findsNothing);
+
+    expect(find.text('Open Server Overview'), findsOneWidget);
+  });
+
+  testWidgets('removes route when a regular user logs in', (tester) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+  });
+
+  testWidgets('removes route when another administrator logs in', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    await authCubit.acceptLogin(const LoginResult(user: secondAdmin));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+  });
+
+  testWidgets('removes route when same administrator starts another session', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    await authCubit.acceptLogin(const LoginResult(user: adminUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+  });
+
+  testWidgets('regular user cannot open administrative page', (tester) async {
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await pumpNavigationHost(tester);
+
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    expect(repository.getCalls, 0);
+  });
+
+  testWidgets('unauthenticated user cannot open administrative page', (
+    tester,
+  ) async {
+    await authCubit.close();
+
+    authCubit = AuthCubit(
+      sessionRepository: FakeSessionRepository(),
+      tokenStorage: null,
+      isWeb: true,
+    );
+
+    await pumpNavigationHost(tester);
+
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    expect(repository.getCalls, 0);
+  });
+
+  testWidgets('pending response cannot restore route after session switch', (
+    tester,
+  ) async {
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await pumpNavigationHost(tester);
+
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ServerOverviewPage), findsOneWidget);
+
+    expect(repository.getCalls, 1);
+
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    pending.complete(const AdminOverview(usersCount: 100));
+
+    await tester.pump();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    expect(find.text('100'), findsNothing);
+  });
+
+  testWidgets('pending response cannot restore route after logout', (
+    tester,
+  ) async {
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await pumpNavigationHost(tester);
+
+    await tester.tap(find.text('Open Server Overview'));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ServerOverviewPage), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await authCubit.logout();
+    });
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    pending.complete(const AdminOverview(usersCount: 100));
+
+    await tester.pump();
+
+    expect(find.text('100'), findsNothing);
+  });
+}

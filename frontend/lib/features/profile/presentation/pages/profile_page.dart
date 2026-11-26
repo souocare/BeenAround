@@ -1,3 +1,4 @@
+import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
 import 'package:beenaround/features/sessions/presentation/navigation/open_active_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -112,20 +113,24 @@ class ProfilePage extends StatelessWidget {
                 // Administration
                 if (user.isAdmin) ...[
                   const SizedBox(height: 28),
-                  const ProfileSettingsGroup(
+
+                  ProfileSettingsGroup(
                     title: 'Administration',
                     children: [
-                      ProfileSettingsTile(
+                      const ProfileSettingsTile(
                         icon: Icons.people_outline,
                         title: 'User Management',
                         subtitle: 'Manage accounts and permissions.',
                       ),
+
                       ProfileSettingsTile(
                         icon: Icons.dns_outlined,
                         title: 'Server Overview',
-                        subtitle: 'Server health and information.',
+                        subtitle: 'View information about this instance.',
+                        onTap: () => openServerOverview(context),
                       ),
-                      ProfileSettingsTile(
+
+                      const ProfileSettingsTile(
                         icon: Icons.admin_panel_settings_outlined,
                         title: 'Instance Settings',
                         subtitle: 'Configure this BeenAround instance.',

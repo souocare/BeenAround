@@ -3,6 +3,7 @@ import 'package:beenaround/app/theme/theme_preference_repository.dart';
 import 'package:beenaround/core/presentation/widgets/adaptive_settings_dropdown.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/profile/presentation/pages/profile_page.dart';
+import 'package:beenaround/features/profile/presentation/widgets/profile_settings_tile.dart';
 import 'package:beenaround/features/profile/presentation/widgets/theme_option.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
@@ -320,5 +321,49 @@ void main() {
         .widget<AdaptiveSettingsDropdown<DistanceUnit>>(dropdownFinder);
 
     expect(updatedDropdown.value, DistanceUnit.mi);
+  });
+  testWidgets('hides administration for regular users', (tester) async {
+    await pumpProfile(tester, isAdmin: false);
+
+    expect(find.text('ADMINISTRATION'), findsNothing);
+    expect(find.text('User Management'), findsNothing);
+    expect(find.text('Instance Settings'), findsNothing);
+  });
+  testWidgets('future administration features remain disabled', (tester) async {
+    await pumpProfile(tester, isAdmin: true);
+
+    final userManagement = tester.widget<ProfileSettingsTile>(
+      find.widgetWithText(ProfileSettingsTile, 'User Management'),
+    );
+
+    final instanceSettings = tester.widget<ProfileSettingsTile>(
+      find.widgetWithText(ProfileSettingsTile, 'Instance Settings'),
+    );
+
+    expect(userManagement.onTap, isNull);
+    expect(instanceSettings.onTap, isNull);
+  });
+  testWidgets('future administration features remain disabled', (tester) async {
+    await pumpProfile(tester, isAdmin: true);
+
+    final userManagement = tester.widget<ProfileSettingsTile>(
+      find.widgetWithText(ProfileSettingsTile, 'User Management'),
+    );
+
+    final instanceSettings = tester.widget<ProfileSettingsTile>(
+      find.widgetWithText(ProfileSettingsTile, 'Instance Settings'),
+    );
+
+    expect(userManagement.onTap, isNull);
+    expect(instanceSettings.onTap, isNull);
+  });
+  testWidgets('Server Overview is enabled for administrators', (tester) async {
+    await pumpProfile(tester, isAdmin: true);
+
+    final serverOverview = tester.widget<ProfileSettingsTile>(
+      find.widgetWithText(ProfileSettingsTile, 'Server Overview'),
+    );
+
+    expect(serverOverview.onTap, isNotNull);
   });
 }
