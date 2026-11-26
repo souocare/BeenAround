@@ -16,6 +16,7 @@ void main() {
         'appearance': 'system',
         'language': 'en',
         'distance_unit': 'mi',
+        'country_counting_system': 'un197',
       });
 
       expect(preferences.appearance, AppearancePreference.system);
@@ -81,12 +82,14 @@ void main() {
         appearance: AppearancePreference.light,
         language: LanguagePreference.en,
         distanceUnit: DistanceUnit.mi,
+        countryCountingSystem: CountryCountingSystem.un195,
       );
 
       const second = UserPreferences(
         appearance: AppearancePreference.light,
         language: LanguagePreference.en,
         distanceUnit: DistanceUnit.mi,
+        countryCountingSystem: CountryCountingSystem.un195,
       );
 
       expect(first, second);
@@ -99,6 +102,53 @@ void main() {
       final second = first.copyWith(appearance: AppearancePreference.light);
 
       expect(first, isNot(second));
+    });
+    test('supports all country counting systems', () {
+      final expected = {
+        'un195': CountryCountingSystem.un195,
+        'un197': CountryCountingSystem.un197,
+        'all_territories': CountryCountingSystem.allTerritories,
+      };
+
+      for (final entry in expected.entries) {
+        expect(CountryCountingSystem.fromApiValue(entry.key), entry.value);
+
+        expect(entry.value.apiValue, entry.key);
+      }
+    });
+    test('rejects unknown country counting systems', () {
+      expect(
+        () => CountryCountingSystem.fromApiValue('iso249'),
+        throwsFormatException,
+      );
+    });
+    test('rejects missing country counting system', () {
+      expect(
+        () => UserPreferences.fromJson({
+          'appearance': 'dark',
+          'language': 'en',
+          'distance_unit': 'km',
+        }),
+        throwsFormatException,
+      );
+    });
+    test('copyWith updates country counting system only', () {
+      final original = UserPreferences.defaults;
+
+      final updated = original.copyWith(
+        countryCountingSystem: CountryCountingSystem.allTerritories,
+      );
+
+      expect(
+        updated.countryCountingSystem,
+        CountryCountingSystem.allTerritories,
+      );
+
+      expect(updated.appearance, original.appearance);
+      expect(updated.language, original.language);
+      expect(updated.distanceUnit, original.distanceUnit);
+
+      expect(original.countryCountingSystem, CountryCountingSystem.un195);
     });
   });
 }

@@ -42,6 +42,7 @@ class ApiPreferencesRepository implements PreferencesRepository {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   }) async {
     final changes = <String, dynamic>{};
 
@@ -55,6 +56,10 @@ class ApiPreferencesRepository implements PreferencesRepository {
 
     if (distanceUnit != null) {
       changes['distance_unit'] = distanceUnit.name;
+    }
+
+    if (countryCountingSystem != null) {
+      changes['country_counting_system'] = countryCountingSystem.apiValue;
     }
 
     try {

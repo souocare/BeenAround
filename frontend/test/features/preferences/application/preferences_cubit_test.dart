@@ -30,6 +30,7 @@ const customizedPreferences = UserPreferences(
   appearance: AppearancePreference.light,
   language: LanguagePreference.en,
   distanceUnit: DistanceUnit.mi,
+  countryCountingSystem: CountryCountingSystem.un195,
 );
 
 class FakePreferencesRepository implements PreferencesRepository {
@@ -39,6 +40,7 @@ class FakePreferencesRepository implements PreferencesRepository {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   })?
   onUpdate;
 
@@ -63,6 +65,7 @@ class FakePreferencesRepository implements PreferencesRepository {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   }) {
     updateCalls++;
 
@@ -76,6 +79,7 @@ class FakePreferencesRepository implements PreferencesRepository {
       appearance: appearance,
       language: language,
       distanceUnit: distanceUnit,
+      countryCountingSystem: countryCountingSystem,
     );
   }
 }
@@ -173,13 +177,14 @@ void main() {
   test('successful appearance update uses confirmed response', () async {
     repository.onGet = () async => UserPreferences.defaults;
 
-    repository.onUpdate = ({appearance, language, distanceUnit}) async {
-      expect(appearance, AppearancePreference.light);
-      expect(language, isNull);
-      expect(distanceUnit, isNull);
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          expect(appearance, AppearancePreference.light);
+          expect(language, isNull);
+          expect(distanceUnit, isNull);
 
-      return customizedPreferences;
-    };
+          return customizedPreferences;
+        };
 
     await cubit.loadPreferences();
     await cubit.updateAppearance(AppearancePreference.light);
@@ -192,13 +197,16 @@ void main() {
   test('distance update preserves other preferences', () async {
     repository.onGet = () async => UserPreferences.defaults;
 
-    repository.onUpdate = ({appearance, language, distanceUnit}) async {
-      expect(appearance, isNull);
-      expect(language, isNull);
-      expect(distanceUnit, DistanceUnit.mi);
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          expect(appearance, isNull);
+          expect(language, isNull);
+          expect(distanceUnit, DistanceUnit.mi);
 
-      return UserPreferences.defaults.copyWith(distanceUnit: DistanceUnit.mi);
-    };
+          return UserPreferences.defaults.copyWith(
+            distanceUnit: DistanceUnit.mi,
+          );
+        };
 
     await cubit.loadPreferences();
     await cubit.updateDistanceUnit(DistanceUnit.mi);
@@ -220,9 +228,10 @@ void main() {
   test('update failure preserves confirmed preferences', () async {
     repository.onGet = () async => UserPreferences.defaults;
 
-    repository.onUpdate = ({appearance, language, distanceUnit}) async {
-      throw const PreferencesException(PreferencesFailure.unavailable);
-    };
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          throw const PreferencesException(PreferencesFailure.unavailable);
+        };
 
     await cubit.loadPreferences();
     await cubit.updateAppearance(AppearancePreference.light);
@@ -238,9 +247,10 @@ void main() {
 
     repository.onGet = () async => UserPreferences.defaults;
 
-    repository.onUpdate = ({appearance, language, distanceUnit}) {
-      return pending.future;
-    };
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) async {
+          return pending.future;
+        };
 
     await cubit.loadPreferences();
 
@@ -326,8 +336,9 @@ void main() {
 
     repository.onGet = () async => UserPreferences.defaults;
 
-    repository.onUpdate = ({appearance, language, distanceUnit}) =>
-        pending.future;
+    repository.onUpdate =
+        ({appearance, language, distanceUnit, countryCountingSystem}) =>
+            pending.future;
 
     await cubit.loadPreferences();
 

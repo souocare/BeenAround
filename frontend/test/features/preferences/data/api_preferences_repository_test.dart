@@ -41,11 +41,13 @@ Map<String, dynamic> preferencesResponse({
   String appearance = 'dark',
   String language = 'en',
   String distanceUnit = 'km',
+  String countryCountingSystem = 'un195',
 }) {
   return {
     'appearance': appearance,
     'language': language,
     'distance_unit': distanceUnit,
+    'country_counting_system': countryCountingSystem,
   };
 }
 
@@ -311,6 +313,7 @@ void main() {
           appearance: AppearancePreference.light,
           language: LanguagePreference.en,
           distanceUnit: DistanceUnit.mi,
+          countryCountingSystem: CountryCountingSystem.un195,
         ),
       );
     });
@@ -321,6 +324,7 @@ void main() {
           'appearance': 'light',
           'language': 'en',
           'distance_unit': null,
+          'country_counting_system': 'un195',
         });
       });
 
@@ -471,6 +475,68 @@ void main() {
         return jsonResponse({
           'detail': 'Internal Server Error.',
         }, statusCode: 500);
+      });
+
+      final repository = ApiPreferencesRepository(apiClient: client);
+
+      await expectLater(
+        repository.getPreferences(),
+        throwsA(
+          isA<PreferencesException>().having(
+            (error) => error.failure,
+            'failure',
+            PreferencesFailure.unexpected,
+          ),
+        ),
+      );
+    });
+    test('GET parses country counting system', () async {
+      final client = createClient((options) {
+        expect(options.method, 'GET');
+
+        return jsonResponse(
+          preferencesResponse(countryCountingSystem: 'all_territories'),
+        );
+      });
+
+      final repository = ApiPreferencesRepository(apiClient: client);
+
+      final preferences = await repository.getPreferences();
+
+      expect(
+        preferences.countryCountingSystem,
+        CountryCountingSystem.allTerritories,
+      );
+    });
+    test('PATCH sends only country counting system', () async {
+      final client = createClient((options) {
+        expect(options.method, 'PATCH');
+        expect(options.uri.path, '/api/v1/account/preferences');
+
+        expect(options.data, {'country_counting_system': 'un197'});
+
+        return jsonResponse(
+          preferencesResponse(countryCountingSystem: 'un197'),
+        );
+      });
+
+      final repository = ApiPreferencesRepository(apiClient: client);
+
+      final result = await repository.updatePreferences(
+        countryCountingSystem: CountryCountingSystem.un197,
+      );
+
+      expect(result.countryCountingSystem, CountryCountingSystem.un197);
+
+      expect(result.appearance, AppearancePreference.dark);
+      expect(result.language, LanguagePreference.en);
+      expect(result.distanceUnit, DistanceUnit.km);
+    });
+    test('GET rejects unknown country counting system', () async {
+      final client = createClient((options) {
+        return jsonResponse(
+          preferencesResponse(countryCountingSystem: 'unknown'),
+        );
       });
 
       final repository = ApiPreferencesRepository(apiClient: client);

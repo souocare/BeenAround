@@ -11,5 +11,6 @@ abstract interface class PreferencesRepository {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   });
 }
