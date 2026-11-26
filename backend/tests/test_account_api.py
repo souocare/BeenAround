@@ -28,6 +28,7 @@ DEFAULT_PREFERENCES = {
     "appearance": "dark",
     "language": "en",
     "distance_unit": "km",
+    "country_counting_system": "un195",
 }
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -866,6 +867,7 @@ def test_patch_preferences_creates_persisted_preferences(
         "appearance": "light",
         "language": "en",
         "distance_unit": "mi",
+        "country_counting_system": "un195",
     }
 
     assert response.headers["cache-control"] == "no-store"
@@ -912,6 +914,7 @@ def test_patch_preferences_preserves_omitted_fields(
         "appearance": "system",
         "language": "en",
         "distance_unit": "mi",
+        "country_counting_system": "un195",
     }
 
     get_response = client.get(PREFERENCES_URL)
@@ -959,6 +962,7 @@ def test_patch_preferences_with_mobile_authentication(
         "appearance": "dark",
         "language": "en",
         "distance_unit": "mi",
+        "country_counting_system": "un195",
     }
 
     get_response = client.get(
@@ -984,6 +988,10 @@ def test_patch_preferences_with_mobile_authentication(
         {"distance_unit": None},
         {"unknown": "value"},
         {"user_id": "another-user"},
+        {"country_counting_system": "un_195"},
+        {"country_counting_system": "iso249"},
+        {"country_counting_system": "unknown"},
+        {"country_counting_system": None},
     ],
 )
 def test_patch_preferences_rejects_invalid_payload(
@@ -1058,6 +1066,7 @@ def test_preferences_are_isolated_between_authenticated_users(
         json={
             "appearance": "light",
             "distance_unit": "mi",
+            "country_counting_system": "un197",
         },
         headers=ORIGIN,
     )
@@ -1083,7 +1092,10 @@ def test_preferences_are_isolated_between_authenticated_users(
     # User B changes their preferences.
     second_update = client.patch(
         PREFERENCES_URL,
-        json={"appearance": "system"},
+        json={
+            "appearance": "system",
+            "country_counting_system": "all_territories",
+        },
         headers=ORIGIN,
     )
 
@@ -1093,6 +1105,7 @@ def test_preferences_are_isolated_between_authenticated_users(
         "appearance": "system",
         "language": "en",
         "distance_unit": "km",
+        "country_counting_system": "all_territories",
     }
 
     # Return to User A.
@@ -1113,4 +1126,79 @@ def test_preferences_are_isolated_between_authenticated_users(
         "appearance": "light",
         "language": "en",
         "distance_unit": "mi",
+        "country_counting_system": "un197",
+    }
+
+
+@pytest.mark.parametrize(
+    "counting_system",
+    [
+        "un195",
+        "un197",
+        "all_territories",
+    ],
+)
+def test_patch_country_counting_system(
+    account_client: tuple[TestClient, Engine],
+    counting_system: str,
+) -> None:
+    """Authenticated users can persist each counting convention."""
+
+    client, _ = account_client
+
+    login_web(client)
+
+    response = client.patch(
+        PREFERENCES_URL,
+        json={"country_counting_system": counting_system},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+
+    assert response.json() == {
+        **DEFAULT_PREFERENCES,
+        "country_counting_system": counting_system,
+    }
+
+    persisted = client.get(PREFERENCES_URL)
+
+    assert persisted.status_code == 200
+    assert persisted.json() == response.json()
+
+
+def test_country_counting_patch_preserves_other_preferences(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    """Updating the counting system does not modify other preferences."""
+
+    client, _ = account_client
+
+    login_web(client)
+
+    first = client.patch(
+        PREFERENCES_URL,
+        json={
+            "appearance": "light",
+            "distance_unit": "mi",
+        },
+        headers=ORIGIN,
+    )
+
+    assert first.status_code == 200
+
+    second = client.patch(
+        PREFERENCES_URL,
+        json={"country_counting_system": "all_territories"},
+        headers=ORIGIN,
+    )
+
+    assert second.status_code == 200
+
+    assert second.json() == {
+        "appearance": "light",
+        "language": "en",
+        "distance_unit": "mi",
+        "country_counting_system": "all_territories",
     }
