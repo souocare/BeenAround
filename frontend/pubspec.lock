@@ -113,6 +113,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.9"
+  cupertino_native_better:
+    dependency: "direct main"
+    description:
+      name: cupertino_native_better
+      sha256: "0a5603082084286c4e03fc913fcf46787493943b680dc62601c9cd78f754f3be"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.13.0"
   dio:
     dependency: "direct main"
     description:
