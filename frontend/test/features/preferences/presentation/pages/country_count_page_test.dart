@@ -6,6 +6,9 @@ import 'package:beenaround/features/preferences/presentation/pages/country_count
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beenaround/features/preferences/application/continent_assignments_cubit.dart';
+import 'package:beenaround/features/preferences/application/continent_assignments_state.dart';
+import 'package:beenaround/features/preferences/domain/continent_assignment.dart';
 
 class TestPreferencesCubit extends Cubit<PreferencesState>
     implements PreferencesCubit {
@@ -51,21 +54,52 @@ class TestPreferencesCubit extends Cubit<PreferencesState>
   }
 }
 
+class TestContinentAssignmentsCubit extends Cubit<ContinentAssignmentsState>
+    implements ContinentAssignmentsCubit {
+  TestContinentAssignmentsCubit()
+    : super(
+        const ContinentAssignmentsState(phase: ContinentAssignmentsPhase.ready),
+      );
+
+  @override
+  Future<void> loadAssignments() async {}
+
+  @override
+  Future<void> setAssignment({
+    required String countryCode,
+    required String continent,
+  }) async {}
+
+  @override
+  Future<void> resetAssignment({required String countryCode}) async {}
+
+  @override
+  void clear() {
+    emit(const ContinentAssignmentsState());
+  }
+}
+
 void main() {
   late TestPreferencesCubit preferencesCubit;
+  late TestContinentAssignmentsCubit continentCubit;
 
   setUp(() {
     preferencesCubit = TestPreferencesCubit();
+    continentCubit = TestContinentAssignmentsCubit();
   });
 
   tearDown(() async {
+    await continentCubit.close();
     await preferencesCubit.close();
   });
 
   Future<void> pumpPage(WidgetTester tester) async {
     await tester.pumpWidget(
-      BlocProvider<PreferencesCubit>.value(
-        value: preferencesCubit,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<PreferencesCubit>.value(value: preferencesCubit),
+          BlocProvider<ContinentAssignmentsCubit>.value(value: continentCubit),
+        ],
         child: const MaterialApp(home: CountryCountPage()),
       ),
     );
@@ -86,9 +120,10 @@ void main() {
     expect(find.text('UN + Kosovo + Taiwan (197)'), findsOneWidget);
 
     expect(find.text('UN + All Territories'), findsOneWidget);
-
-    // Continent assignments still use the temporary placeholder.
-    expect(find.text('Continent assignments'), findsOneWidget);
+    expect(
+      find.text('No configurable continent assignments available.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows default country counting system', (tester) async {
@@ -113,8 +148,11 @@ void main() {
 
   testWidgets('shows back navigation when pushed', (tester) async {
     await tester.pumpWidget(
-      BlocProvider<PreferencesCubit>.value(
-        value: preferencesCubit,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<PreferencesCubit>.value(value: preferencesCubit),
+          BlocProvider<ContinentAssignmentsCubit>.value(value: continentCubit),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: Builder(

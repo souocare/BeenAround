@@ -1,3 +1,4 @@
+import 'package:beenaround/features/preferences/presentation/widgets/continent_assignments_section.dart';
 import 'package:beenaround/features/preferences/presentation/widgets/country_counting_system_section.dart';
 import 'package:flutter/material.dart';
 
@@ -55,13 +56,7 @@ class CountryCountPage extends StatelessWidget {
 
                 const SizedBox(height: 12),
 
-                _PlaceholderCard(
-                  icon: Icons.map_outlined,
-                  title: 'Continent assignments',
-                  description:
-                      'Customize the continent assigned to '
-                      'countries with multiple geographic conventions.',
-                ),
+                const ContinentAssignmentsSection(),
 
                 const SizedBox(height: 32),
 
@@ -76,56 +71,6 @@ class CountryCountPage extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlaceholderCard extends StatelessWidget {
-  const _PlaceholderCard({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 24, color: colors.primary),
-
-            const SizedBox(width: 16),
-
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: theme.textTheme.titleMedium),
-
-                  const SizedBox(height: 8),
-
-                  Text(
-                    description,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
