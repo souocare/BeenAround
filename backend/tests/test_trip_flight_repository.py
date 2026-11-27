@@ -236,6 +236,7 @@ def test_same_flight_can_belong_to_multiple_trips(
         flight.id
         for flight in repository.list_flights(
             trip_id=records["trip_a"],
+            user_id=records["user_id"],
         )
     ] == [records["flight_a"]]
 
@@ -243,6 +244,7 @@ def test_same_flight_can_belong_to_multiple_trips(
         flight.id
         for flight in repository.list_flights(
             trip_id=records["trip_b"],
+            user_id=records["user_id"],
         )
     ] == [records["flight_a"]]
 
@@ -355,6 +357,7 @@ def test_removing_one_trip_association_preserves_others(
     assert (
         repository.list_flights(
             trip_id=records["trip_a"],
+            user_id=records["user_id"],
         )
         == []
     )
@@ -363,6 +366,7 @@ def test_removing_one_trip_association_preserves_others(
         flight.id
         for flight in repository.list_flights(
             trip_id=records["trip_b"],
+            user_id=records["user_id"],
         )
     ] == [records["flight_a"]]
 
