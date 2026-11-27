@@ -251,4 +251,24 @@ class CreateAdminUserCubit extends Cubit<CreateAdminUserState> {
     await super.close();
     await subscriptionCancellation;
   }
+
+  /// Clears recoverable submission errors when the administrator edits
+  /// the form, without changing an active or completed submission.
+  void clearRecoverableError() {
+    if (isClosed) return;
+
+    switch (state.phase) {
+      case CreateAdminUserPhase.conflict:
+      case CreateAdminUserPhase.validation:
+      case CreateAdminUserPhase.failure:
+        emit(const CreateAdminUserState());
+
+      case CreateAdminUserPhase.initial:
+      case CreateAdminUserPhase.submitting:
+      case CreateAdminUserPhase.success:
+      case CreateAdminUserPhase.unauthorized:
+      case CreateAdminUserPhase.forbidden:
+        return;
+    }
+  }
 }
