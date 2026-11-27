@@ -1,3 +1,4 @@
+import 'package:beenaround/features/administration/domain/admin_user_actions_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -32,6 +33,7 @@ Future<void> openUserManagement(BuildContext context) async {
   // Providers registered below the application's Navigator are not
   // automatically available inside newly pushed routes.
   final repository = context.read<UserManagementRepository>();
+  final actionsRepository = context.read<AdminUserActionsRepository>();
 
   final sessionGeneration = authCubit.sessionGeneration;
   final userId = user!.id;
@@ -57,8 +59,13 @@ Future<void> openUserManagement(BuildContext context) async {
         return const SizedBox.shrink();
       }
 
-      return RepositoryProvider<UserManagementRepository>.value(
-        value: repository,
+      return MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<UserManagementRepository>.value(value: repository),
+          RepositoryProvider<AdminUserActionsRepository>.value(
+            value: actionsRepository,
+          ),
+        ],
         child: BlocProvider<AuthCubit>.value(
           value: authCubit,
           child: BlocListener<AuthCubit, AuthState>(

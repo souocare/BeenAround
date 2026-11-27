@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:beenaround/features/administration/presentation/navigation/open_add_user.dart';
+import 'package:beenaround/features/administration/presentation/navigation/open_user_details.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -78,6 +79,21 @@ class _UserManagementPageState extends State<UserManagementPage> {
     // Always ask the server for the first page using the existing
     // search and filters. Never insert an account manually.
     await usersCubit.loadFirstPage();
+  }
+
+  Future<void> _openUserDetails(AdminUser user) async {
+    final usersCubit = context.read<UserManagementCubit>();
+
+    final accountChanged = await openUserDetails(context, user: user);
+
+    if (!mounted || !accountChanged || usersCubit.isClosed) {
+      return;
+    }
+
+    // Refresh only after a confirmed account mutation.
+    //
+    // Preserve the current search, filters and pagination.
+    await usersCubit.refresh();
   }
 
   void _clearFilters() {
@@ -314,7 +330,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   for (var index = 0; index < page.items.length; index++) ...[
                     if (index > 0) const Divider(height: 1),
 
-                    _UserRow(user: page.items[index]),
+                    _UserRow(
+                      user: page.items[index],
+                      onTap: () => _openUserDetails(page.items[index]),
+                    ),
                   ],
                 ],
               ),
@@ -373,9 +392,10 @@ class _BooleanFilter extends StatelessWidget {
 }
 
 class _UserRow extends StatelessWidget {
-  const _UserRow({required this.user});
+  const _UserRow({required this.user, required this.onTap});
 
   final AdminUser user;
+  final VoidCallback onTap;
 
   String get _initials {
     final words = user.preferredName
@@ -403,86 +423,90 @@ class _UserRow extends StatelessWidget {
         ? theme.colorScheme.primary
         : theme.colorScheme.onSurfaceVariant;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 23,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            foregroundColor: theme.colorScheme.onPrimaryContainer,
-            child: Text(
-              _initials,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: theme.colorScheme.onPrimaryContainer,
+    return InkWell(
+      key: Key('user-management-user-${user.id}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 23,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              foregroundColor: theme.colorScheme.onPrimaryContainer,
+              child: Text(
+                _initials,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
               ),
             ),
-          ),
 
-          const SizedBox(width: 14),
+            const SizedBox(width: 14),
 
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user.preferredName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-
-                const SizedBox(height: 2),
-
-                Text(
-                  '@${user.username}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-
-                const SizedBox(height: 10),
-
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Icon(
-                      user.isActive
-                          ? Icons.check_circle_outline
-                          : Icons.remove_circle_outline,
-                      size: 15,
-                      color: statusColor,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    user.preferredName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
 
-                    Text(
-                      user.isActive ? 'Active' : 'Inactive',
-                      style: theme.textTheme.labelMedium?.copyWith(
+                  const SizedBox(height: 2),
+
+                  Text(
+                    '@${user.username}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        user.isActive
+                            ? Icons.check_circle_outline
+                            : Icons.remove_circle_outline,
+                        size: 15,
                         color: statusColor,
                       ),
-                    ),
 
-                    Text('·', style: theme.textTheme.labelMedium),
-
-                    Text(
-                      user.isAdmin ? 'Administrator' : 'User',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      Text(
+                        user.isActive ? 'Active' : 'Inactive',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: statusColor,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+
+                      Text('·', style: theme.textTheme.labelMedium),
+
+                      Text(
+                        user.isAdmin ? 'Administrator' : 'User',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
