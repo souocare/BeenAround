@@ -1,7 +1,7 @@
 """Authenticated personal account endpoints."""
 
 from fastapi import APIRouter, HTTPException, Response, status
-
+from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentApiUser, DatabaseSession, CurrentApiAuthentication
 from app.schemas.account import AccountResponse, AccountUpdateRequest, PasswordChangeRequest
 from app.services.account import AccountConflictError, update_account
@@ -17,11 +17,37 @@ from app.schemas.preferences import (
     UserPreferencesUpdateRequest,
 )
 from app.services.user_preferences import UserPreferencesService
+from app.repositories.user_continent_overrides import (
+    UserContinentOverrideRepository,
+)
+from app.schemas.continent_assignments import (
+    ContinentAssignmentResponse,
+    ContinentAssignmentsResponse,
+    ContinentAssignmentUpdateRequest,
+)
+from app.services.continent_assignment_policy import (
+    ContinentAssignmentError,
+    get_allowed_continents,
+)
+from app.services.user_continent_assignments import (
+    UserContinentAssignmentsService,
+)
 
 router = APIRouter(
     prefix="/account",
     tags=["Account"],
 )
+
+
+def _continent_assignments_service(
+    session: Session,
+) -> UserContinentAssignmentsService:
+    """Build the continent assignments service for a database session."""
+
+    return UserContinentAssignmentsService(
+        session=session,
+        repository=UserContinentOverrideRepository(session),
+    )
 
 
 @router.get(
@@ -161,3 +187,98 @@ def update_my_preferences(
     response.headers["Cache-Control"] = "no-store"
 
     return UserPreferencesResponse.model_validate(preferences)
+
+
+@router.get(
+    "/continent-assignments",
+    response_model=ContinentAssignmentsResponse,
+)
+def get_my_continent_assignments(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> ContinentAssignmentsResponse:
+    """Return configurable countries and the user's effective assignments."""
+
+    service = _continent_assignments_service(session)
+
+    assignments = service.list_assignments(
+        user_id=user.id,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return ContinentAssignmentsResponse(
+        items=[
+            ContinentAssignmentResponse.model_validate(assignment) for assignment in assignments
+        ],
+    )
+
+
+@router.put(
+    "/continent-assignments/{country_code}",
+    response_model=ContinentAssignmentResponse,
+)
+def update_my_continent_assignment(
+    country_code: str,
+    data: ContinentAssignmentUpdateRequest,
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> ContinentAssignmentResponse:
+    """Set the authenticated user's continent assignment for a country."""
+
+    if not get_allowed_continents(country_code):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Configurable country not found.",
+        )
+
+    service = _continent_assignments_service(session)
+
+    try:
+        assignment = service.set_assignment(
+            user_id=user.id,
+            country_code=country_code,
+            continent=data.continent,
+        )
+
+    except ContinentAssignmentError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return ContinentAssignmentResponse.model_validate(assignment)
+
+
+@router.delete(
+    "/continent-assignments/{country_code}",
+    response_model=ContinentAssignmentResponse,
+)
+def reset_my_continent_assignment(
+    country_code: str,
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> ContinentAssignmentResponse:
+    """Restore the default continent for a configurable country."""
+
+    if not get_allowed_continents(country_code):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Configurable country not found.",
+        )
+
+    service = _continent_assignments_service(session)
+
+    assignment = service.reset_assignment(
+        user_id=user.id,
+        country_code=country_code,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return ContinentAssignmentResponse.model_validate(assignment)

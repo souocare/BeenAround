@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from pathlib import Path
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +17,11 @@ from app.db.session import create_database_engine, get_db
 from app.main import create_app
 from app.models.user import User
 from app.models.user_preferences import UserPreferences
-
+from app.models.country import Country
+from app.models.user_continent_override import UserContinentOverride
+from app.services.continent_assignment_policy import (
+    CONTINENT_ASSIGNMENT_OPTIONS,
+)
 
 BASE_URL = "/api/v1/account/me"
 TEST_PASSWORD = "correct-password-123"
@@ -30,6 +35,7 @@ DEFAULT_PREFERENCES = {
     "distance_unit": "km",
     "country_counting_system": "un195",
 }
+CONTINENT_ASSIGNMENTS_URL = "/api/v1/account/continent-assignments"
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -85,6 +91,36 @@ def account_client(
 
     app.dependency_overrides.clear()
     engine.dispose()
+
+
+@pytest.fixture
+def continent_client(
+    account_client: tuple[TestClient, Engine],
+) -> tuple[TestClient, Engine]:
+    """Account API environment with configurable catalog countries."""
+
+    client, engine = account_client
+
+    catalog_path = Path(__file__).resolve().parents[1] / "app" / "data" / "countries.json"
+
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+
+    with Session(engine) as session:
+        countries = [
+            Country(
+                code=entry["code"],
+                alpha3_code=entry["alpha3_code"],
+                name=entry["name"],
+                continent=entry["continent"],
+            )
+            for entry in catalog
+            if entry["code"] in CONTINENT_ASSIGNMENT_OPTIONS
+        ]
+
+        session.add_all(countries)
+        session.commit()
+
+    return client, engine
 
 
 def login_web(
@@ -1202,3 +1238,458 @@ def test_country_counting_patch_preserves_other_preferences(
         "distance_unit": "mi",
         "country_counting_system": "all_territories",
     }
+
+
+def test_get_continent_assignments_returns_defaults(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    response = client.get(CONTINENT_ASSIGNMENTS_URL)
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+
+    items = response.json()["items"]
+
+    assert len(items) == 8
+
+    assignments = {item["country_code"]: item for item in items}
+
+    assert assignments["TR"] == {
+        "country_code": "TR",
+        "country_name": "Türkiye",
+        "default_continent": "Asia",
+        "effective_continent": "Asia",
+        "allowed_continents": ["Asia", "Europe"],
+        "is_overridden": False,
+    }
+
+    assert all(item["effective_continent"] == item["default_continent"] for item in items)
+
+    assert all(not item["is_overridden"] for item in items)
+
+    with Session(engine) as session:
+        assert session.query(UserContinentOverride).count() == 0
+
+
+def test_get_continent_assignments_requires_authentication(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    response = client.get(CONTINENT_ASSIGNMENTS_URL)
+
+    assert response.status_code == 401
+
+
+def test_get_continent_assignments_with_mobile_authentication(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    headers = login_mobile(client)
+
+    response = client.get(
+        CONTINENT_ASSIGNMENTS_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 8
+
+
+def test_put_continent_assignment_creates_override(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    response = client.put(
+        f"{CONTINENT_ASSIGNMENTS_URL}/TR",
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+
+    assert response.json() == {
+        "country_code": "TR",
+        "country_name": "Türkiye",
+        "default_continent": "Asia",
+        "effective_continent": "Europe",
+        "allowed_continents": ["Asia", "Europe"],
+        "is_overridden": True,
+    }
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+
+        override = session.get(
+            UserContinentOverride,
+            (user.id, "TR"),
+        )
+
+        assert override is not None
+        assert override.continent == "Europe"
+
+    get_response = client.get(CONTINENT_ASSIGNMENTS_URL)
+
+    assert get_response.status_code == 200
+
+    assignments = {item["country_code"]: item for item in get_response.json()["items"]}
+
+    assert assignments["TR"] == response.json()
+
+
+def test_put_continent_assignment_is_idempotent(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    first = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    second = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json() == second.json()
+
+    with Session(engine) as session:
+        overrides = session.query(UserContinentOverride).all()
+
+        assert len(overrides) == 1
+        assert overrides[0].continent == "Europe"
+
+
+def test_put_default_continent_removes_override(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    first = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert first.status_code == 200
+
+    second = client.put(
+        url,
+        json={"continent": "Asia"},
+        headers=ORIGIN,
+    )
+
+    assert second.status_code == 200
+
+    assert second.json()["default_continent"] == "Asia"
+    assert second.json()["effective_continent"] == "Asia"
+    assert second.json()["is_overridden"] is False
+
+    with Session(engine) as session:
+        assert session.query(UserContinentOverride).count() == 0
+
+
+def test_delete_continent_assignment_restores_default(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    created = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert created.status_code == 200
+
+    response = client.delete(
+        url,
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    assert response.json() == {
+        "country_code": "TR",
+        "country_name": "Türkiye",
+        "default_continent": "Asia",
+        "effective_continent": "Asia",
+        "allowed_continents": ["Asia", "Europe"],
+        "is_overridden": False,
+    }
+
+    with Session(engine) as session:
+        assert session.query(UserContinentOverride).count() == 0
+
+
+def test_delete_continent_assignment_is_idempotent(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    first = client.delete(url, headers=ORIGIN)
+    second = client.delete(url, headers=ORIGIN)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    assert first.json() == second.json()
+    assert second.json()["is_overridden"] is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"continent": "Oceania"},
+        {"continent": "Africa"},
+        {"continent": "europe"},
+        {"continent": ""},
+        {"continent": None},
+        {"continent": 123},
+        {"continent": "Europe", "user_id": "another-user"},
+        {},
+    ],
+)
+def test_put_continent_assignment_rejects_invalid_payload(
+    continent_client: tuple[TestClient, Engine],
+    payload: dict,
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    response = client.put(
+        f"{CONTINENT_ASSIGNMENTS_URL}/TR",
+        json=payload,
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422, response.text
+
+    with Session(engine) as session:
+        assert session.query(UserContinentOverride).count() == 0
+
+
+@pytest.mark.parametrize(
+    "country_code",
+    ["PT", "US", "ZZ", "tr"],
+)
+def test_continent_assignment_rejects_non_configurable_country(
+    continent_client: tuple[TestClient, Engine],
+    country_code: str,
+) -> None:
+    client, _ = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/{country_code}"
+
+    put_response = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert put_response.status_code == 404
+
+    delete_response = client.delete(
+        url,
+        headers=ORIGIN,
+    )
+
+    assert delete_response.status_code == 404
+
+
+def test_continent_assignment_writes_require_authentication(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    put_response = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    delete_response = client.delete(
+        url,
+        headers=ORIGIN,
+    )
+
+    assert put_response.status_code == 401
+    assert delete_response.status_code == 401
+
+
+def test_continent_assignment_writes_reject_cross_origin(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    invalid_origin = {"Origin": "https://evil.example"}
+
+    put_response = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=invalid_origin,
+    )
+
+    delete_response = client.delete(
+        url,
+        headers=invalid_origin,
+    )
+
+    assert put_response.status_code == 403
+    assert delete_response.status_code == 403
+
+    with Session(engine) as session:
+        assert session.query(UserContinentOverride).count() == 0
+
+
+def test_continent_assignment_writes_support_mobile_authentication(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    headers = login_mobile(client)
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    updated = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=headers,
+    )
+
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["effective_continent"] == "Europe"
+
+    restored = client.delete(
+        url,
+        headers=headers,
+    )
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["effective_continent"] == "Asia"
+
+
+def test_continent_assignments_are_isolated_between_users(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = continent_client
+
+    url = f"{CONTINENT_ASSIGNMENTS_URL}/TR"
+
+    # User A assigns Türkiye to Europe.
+    login_web(client, username="goncalo")
+
+    first_update = client.put(
+        url,
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert first_update.status_code == 200
+
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers=ORIGIN,
+    )
+
+    assert logout.status_code == 204
+
+    # User B initially sees the catalog default.
+    login_web(client, username="anotheruser")
+
+    second_get = client.get(CONTINENT_ASSIGNMENTS_URL)
+
+    assert second_get.status_code == 200
+
+    second_assignments = {item["country_code"]: item for item in second_get.json()["items"]}
+
+    assert second_assignments["TR"]["effective_continent"] == "Asia"
+    assert second_assignments["TR"]["is_overridden"] is False
+
+    # User B cannot remove User A's override.
+    reset = client.delete(url, headers=ORIGIN)
+
+    assert reset.status_code == 200
+
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers=ORIGIN,
+    )
+
+    assert logout.status_code == 204
+
+    # User A still has their original override.
+    login_web(client, username="goncalo")
+
+    first_get = client.get(CONTINENT_ASSIGNMENTS_URL)
+
+    assert first_get.status_code == 200
+
+    first_assignments = {item["country_code"]: item for item in first_get.json()["items"]}
+
+    assert first_assignments["TR"]["effective_continent"] == "Europe"
+    assert first_assignments["TR"]["is_overridden"] is True
+
+
+def test_continent_assignment_does_not_modify_global_catalog(
+    continent_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = continent_client
+
+    login_web(client)
+
+    response = client.put(
+        f"{CONTINENT_ASSIGNMENTS_URL}/TR",
+        json={"continent": "Europe"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 200
+
+    with Session(engine) as session:
+        country = session.get(Country, "TR")
+
+        assert country is not None
+        assert country.continent == "Asia"
