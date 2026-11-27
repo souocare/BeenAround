@@ -41,7 +41,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Remove country counting convention."""
+    """Remove the country counting convention and its constraint."""
 
     with op.batch_alter_table("user_preferences") as batch_op:
+        batch_op.drop_constraint(
+            "countrycountingsystem",
+            type_="check",
+        )
+
         batch_op.drop_column("country_counting_system")
