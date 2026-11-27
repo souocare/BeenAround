@@ -423,4 +423,49 @@ void main() {
     expect(cubit.state.failure, isNull);
     expect(cubit.state.conflictField, isNull);
   });
+  test(
+    'successful account update synchronizes authenticated identity',
+    () async {
+      repository.onGet = () async => testAccount;
+
+      repository.onUpdate = (_) async {
+        return const Account(
+          id: 'user-1',
+          username: 'updated_username',
+          displayName: 'Updated Name',
+          email: 'updated@example.com',
+          isAdmin: false,
+        );
+      };
+
+      final generation = authCubit.sessionGeneration;
+
+      // Load the account before attempting an update.
+      await cubit.loadAccount();
+
+      expect(cubit.state.phase, AccountPhase.ready);
+
+      await cubit.updateAccount(
+        const AccountUpdate(
+          username: AccountFieldUpdate<String>.set('updated_username'),
+          displayName: AccountFieldUpdate<String>.set('Updated Name'),
+        ),
+      );
+
+      // The AccountCubit receives the updated account.
+      expect(cubit.state.phase, AccountPhase.ready);
+      expect(cubit.state.account?.username, 'updated_username');
+      expect(cubit.state.account?.displayName, 'Updated Name');
+
+      // The AuthCubit receives the updated identity.
+      expect(authCubit.state.user?.username, 'updated_username');
+      expect(authCubit.state.user?.displayName, 'Updated Name');
+
+      // Identity synchronization must not create a new session.
+      expect(authCubit.sessionGeneration, generation);
+
+      expect(repository.getCalls, 1);
+      expect(repository.updateCalls, 1);
+    },
+  );
 }

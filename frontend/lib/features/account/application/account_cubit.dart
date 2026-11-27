@@ -216,6 +216,24 @@ class AccountCubit extends Cubit<AccountState> {
         return;
       }
 
+      // Synchronize the authenticated identity only after a successful PATCH.
+      //
+      // The AuthCubit verifies both the user ID and the original session
+      // generation before accepting the update.
+      final identityUpdated = _authCubit.updateAuthenticatedIdentity(
+        expectedSessionGeneration: sessionGeneration,
+        userId: userId,
+        username: updatedAccount.username,
+        displayName: updatedAccount.displayName,
+      );
+
+      if (!identityUpdated) {
+        // The response no longer belongs to the active session.
+        // Do not expose account information from the previous session.
+        clear();
+        return;
+      }
+
       emit(AccountState(phase: AccountPhase.ready, account: updatedAccount));
     } on AccountException catch (error) {
       if (!_isCurrent(

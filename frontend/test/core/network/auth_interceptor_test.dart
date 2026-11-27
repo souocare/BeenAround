@@ -41,10 +41,15 @@ class FakeTokenStorage implements SecureTokenStorage {
 class FakeSessionRepository implements SessionRepository {
   int refreshCalls = 0;
   SessionException? refreshError;
+  int getCurrentUserCalls = 0;
+
+  Future<AuthenticatedUser> Function()? onGetCurrentUser;
 
   @override
-  Future<AuthenticatedUser> getCurrentUser({String? accessToken}) async {
-    return testUser;
+  Future<AuthenticatedUser> getCurrentUser({String? accessToken}) {
+    getCurrentUserCalls++;
+
+    return onGetCurrentUser?.call() ?? Future.value(testUser);
   }
 
   @override
@@ -693,5 +698,110 @@ void main() {
     expect(cubit.sessionGeneration, generation);
 
     expect(repository.refreshCalls, 0);
+  });
+  test('Administrative 403 synchronizes administrator privileges', () async {
+    const demotedUser = AuthenticatedUser(
+      id: 'user-1',
+      username: 'goncalo',
+      displayName: 'Gonçalo',
+      isAdmin: false,
+    );
+
+    repository.onGetCurrentUser = () async => demotedUser;
+
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (options) {
+        expect(options.uri.path, '/api/v1/admin/users');
+
+        return jsonResponse({
+          'detail': 'Administrator access required.',
+        }, statusCode: 403);
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final generation = cubit.sessionGeneration;
+
+    await expectLater(
+      client.dio.get<Map<String, dynamic>>('admin/users'),
+      throwsA(
+        isA<DioException>().having(
+          (error) => error.response?.statusCode,
+          'statusCode',
+          403,
+        ),
+      ),
+    );
+
+    expect(repository.getCurrentUserCalls, 1);
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.state.user?.isAdmin, isFalse);
+    expect(cubit.sessionGeneration, generation);
+  });
+  test('Non-administrative 403 does not revalidate identity', () async {
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (_) => jsonResponse({'detail': 'Forbidden'}, statusCode: 403),
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    await expectLater(
+      client.dio.get<Map<String, dynamic>>('trips'),
+      throwsA(isA<DioException>()),
+    );
+
+    expect(repository.getCurrentUserCalls, 0);
+    expect(cubit.state.user?.isAdmin, isTrue);
+  });
+  test('Stale administrative 403 cannot change a newer session', () async {
+    final pendingResponse = Completer<ResponseBody>();
+    final requestStarted = Completer<void>();
+
+    final (client, cubit) = await createClient(
+      isWeb: true,
+      handler: (_) {
+        if (!requestStarted.isCompleted) {
+          requestStarted.complete();
+        }
+
+        return pendingResponse.future;
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final oldGeneration = cubit.sessionGeneration;
+
+    final request = client.dio.get<Map<String, dynamic>>('admin/users');
+
+    await requestStarted.future;
+
+    await cubit.acceptLogin(const LoginResult(user: testUser));
+
+    final newGeneration = cubit.sessionGeneration;
+
+    expect(newGeneration, greaterThan(oldGeneration));
+
+    pendingResponse.complete(
+      jsonResponse({'detail': 'Forbidden'}, statusCode: 403),
+    );
+
+    await expectLater(request, throwsA(isA<DioException>()));
+
+    expect(repository.getCurrentUserCalls, 0);
+
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.state.user?.isAdmin, isTrue);
+    expect(cubit.sessionGeneration, newGeneration);
   });
 }

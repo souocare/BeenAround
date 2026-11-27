@@ -85,9 +85,37 @@ class AuthInterceptor extends Interceptor {
     handler.next(options);
   }
 
+  bool _isAdministrationRequest(RequestOptions options) {
+    if (!_isBeenAroundApiRequest(options)) {
+      return false;
+    }
+
+    final apiBase = Uri.parse(_dio.options.baseUrl);
+
+    final apiPath = apiBase.path.endsWith('/')
+        ? apiBase.path
+        : '${apiBase.path}/';
+
+    return options.uri.path.startsWith('${apiPath}admin/');
+  }
+
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     final options = err.requestOptions;
+    if (err.response?.statusCode == 403 && _isAdministrationRequest(options)) {
+      final generation = options.extra[_generationKey];
+
+      if (generation is int &&
+          generation == _authCubit.sessionGeneration &&
+          _authCubit.state.isAuthenticated) {
+        await _authCubit.revalidateAuthenticatedIdentity(
+          expectedSessionGeneration: generation,
+        );
+      }
+
+      handler.next(err);
+      return;
+    }
 
     if (err.response?.statusCode != 401 ||
         !_isBeenAroundApiRequest(options) ||
