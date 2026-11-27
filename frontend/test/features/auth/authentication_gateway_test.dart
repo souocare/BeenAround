@@ -145,6 +145,7 @@ class FakePreferencesRepository implements PreferencesRepository {
     AppearancePreference? appearance,
     LanguagePreference? language,
     DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
   }) async {
     updateCalls++;
 
@@ -152,6 +153,7 @@ class FakePreferencesRepository implements PreferencesRepository {
       appearance: appearance,
       language: language,
       distanceUnit: distanceUnit,
+      countryCountingSystem: countryCountingSystem,
     );
 
     return preferences;
