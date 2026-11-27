@@ -4,6 +4,7 @@ import 'package:beenaround/app/widgets/app_error_state.dart';
 import 'package:beenaround/app/widgets/app_loading_state.dart';
 import 'package:beenaround/features/administration/data/api_administration_repository.dart';
 import 'package:beenaround/features/administration/domain/administration_repository.dart';
+import 'package:beenaround/features/administration/domain/user_management_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/preferences/domain/preferences_repository.dart';
 import 'package:beenaround/features/sessions/data/api_sessions_repository.dart';
@@ -322,9 +323,15 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
           create: (_) =>
               ApiContinentAssignmentsRepository(apiClient: widget.apiClient),
         ),
-        RepositoryProvider<AdministrationRepository>(
+        RepositoryProvider<ApiAdministrationRepository>(
           create: (_) =>
               ApiAdministrationRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<AdministrationRepository>(
+          create: (context) => context.read<ApiAdministrationRepository>(),
+        ),
+        RepositoryProvider<UserManagementRepository>(
+          create: (context) => context.read<ApiAdministrationRepository>(),
         ),
         RepositoryProvider<TripAssociationRepository>(
           create: (_) =>

@@ -1,4 +1,5 @@
 import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
+import 'package:beenaround/features/administration/presentation/navigation/open_user_management.dart';
 import 'package:beenaround/features/sessions/presentation/navigation/open_active_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -117,10 +118,11 @@ class ProfilePage extends StatelessWidget {
                   ProfileSettingsGroup(
                     title: 'Administration',
                     children: [
-                      const ProfileSettingsTile(
+                      ProfileSettingsTile(
                         icon: Icons.people_outline,
                         title: 'User Management',
                         subtitle: 'Manage accounts and permissions.',
+                        onTap: () => openUserManagement(context),
                       ),
 
                       ProfileSettingsTile(
