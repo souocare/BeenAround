@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:beenaround/features/administration/application/admin_user_actions_cubit.dart';
+import 'package:beenaround/features/administration/application/admin_user_actions_state.dart';
 
 import 'package:beenaround/features/administration/domain/admin_session_revocation.dart';
 import 'package:beenaround/features/administration/domain/admin_user.dart';
@@ -206,18 +207,48 @@ Future<void> pumpDetails(WidgetTester tester, TestHarness harness) async {
   );
 }
 
-/// Scrolls the user details page to reveal operation feedback.
-///
-/// The account management section makes the page taller than
-/// the test viewport, so feedback can be outside the visible area.
+/// Moves the details list to the end without relying on fixed drag distances.
 Future<void> scrollDetailsToBottom(WidgetTester tester) async {
-  final listView = find.byType(ListView);
+  final scrollable = tester.state<ScrollableState>(
+    find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ),
+  );
 
-  expect(listView, findsOneWidget);
-
-  await tester.drag(listView, const Offset(0, -700));
-
+  scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
   await tester.pump();
+}
+
+/// Returns to the identity chips at the beginning of the details list.
+Future<void> scrollDetailsToTop(WidgetTester tester) async {
+  final scrollable = tester.state<ScrollableState>(
+    find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ),
+  );
+
+  scrollable.position.jumpTo(scrollable.position.minScrollExtent);
+  await tester.pump();
+}
+
+/// Scrolls an actionable control into the viewport before tapping it.
+///
+/// A nonzero alignment prevents a control at the bottom of a long page
+/// from being found while still outside the test window.
+Future<void> tapVisibleControl(WidgetTester tester, Finder target) async {
+  await tester.scrollUntilVisible(
+    target,
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+
+  await tester.tap(target);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -344,7 +375,12 @@ void main() {
 
       expect(await operation, isTrue);
 
+      // Verify the confirmed domain state independently of scroll position.
+      expect(harness.actionsCubit.state.user?.isActive, isFalse);
+
+      // Rebuild after the completed request, then return to the status chip.
       await tester.pump();
+      await scrollDetailsToTop(tester);
 
       expect(find.text('Inactive'), findsOneWidget);
     });
@@ -570,9 +606,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls, 1);
+      expect(harness.actionsCubit.state.user?.isActive, isFalse);
 
+      // Verify account state independently of the current scroll position.
+      await scrollDetailsToTop(tester);
       expect(find.text('Inactive'), findsOneWidget);
 
+      // The action button is further down the page.
+      final activate = find.byKey(const Key('user-details-toggle-active'));
+      await tester.ensureVisible(activate);
+      await tester.pumpAndSettle();
       expect(find.text('Activate Account'), findsOneWidget);
     });
     testWidgets('cancelled deactivation does not mutate account', (
@@ -604,6 +647,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls, 0);
+      expect(harness.actionsCubit.state.user?.isActive, isTrue);
+
+      await scrollDetailsToTop(tester);
       expect(find.text('Active'), findsOneWidget);
     });
     testWidgets('granting administrator privileges requires confirmation', (
@@ -746,6 +792,304 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('user-action-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+      expect(harness.actionsCubit.state.user, isNull);
+    });
+    testWidgets('shows security actions for another account', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      await pumpDetails(tester, harness);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('user-details-reset-password')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SECURITY'), findsOneWidget);
+
+      expect(
+        find.byKey(const Key('user-details-reset-password')),
+        findsOneWidget,
+      );
+
+      expect(
+        find.byKey(const Key('user-details-revoke-sessions')),
+        findsOneWidget,
+      );
+    });
+    testWidgets('password reset validates minimum length', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onReset = (_) async {
+        calls++;
+      };
+
+      await pumpDetails(tester, harness);
+
+      final reset = find.byKey(const Key('user-details-reset-password'));
+
+      await tapVisibleControl(tester, reset);
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-new-password')),
+        'short',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-confirm-password')),
+        'short',
+      );
+
+      await tester.tap(find.byKey(const Key('user-security-password-confirm')));
+
+      await tester.pump();
+
+      expect(
+        find.text('Password must contain at least 12 characters.'),
+        findsOneWidget,
+      );
+
+      expect(calls, 0);
+    });
+    testWidgets('password reset requires matching confirmation', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onReset = (_) async {
+        calls++;
+      };
+
+      await pumpDetails(tester, harness);
+
+      final reset = find.byKey(const Key('user-details-reset-password'));
+
+      await tapVisibleControl(tester, reset);
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-new-password')),
+        'secure-password-123',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-confirm-password')),
+        'different-password-123',
+      );
+
+      await tester.tap(find.byKey(const Key('user-security-password-confirm')));
+
+      await tester.pump();
+
+      expect(find.text('Passwords do not match.'), findsOneWidget);
+      expect(calls, 0);
+    });
+    testWidgets('password reset submits exact password after confirmation', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onReset = (password) async {
+        calls++;
+
+        expect(password, '  secure-password-123  ');
+      };
+
+      await pumpDetails(tester, harness);
+
+      final reset = find.byKey(const Key('user-details-reset-password'));
+
+      await tapVisibleControl(tester, reset);
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-new-password')),
+        '  secure-password-123  ',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('user-security-confirm-password')),
+        '  secure-password-123  ',
+      );
+
+      await tester.tap(find.byKey(const Key('user-security-password-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+
+      expect(harness.actionsCubit.state.action, AdminUserAction.resetPassword);
+
+      expect(harness.actionsCubit.state.isSuccess, isTrue);
+    });
+    testWidgets('cancelled password reset does not submit', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onReset = (_) async {
+        calls++;
+      };
+
+      await pumpDetails(tester, harness);
+
+      final reset = find.byKey(const Key('user-details-reset-password'));
+
+      await tapVisibleControl(tester, reset);
+
+      await tester.tap(find.byKey(const Key('user-security-password-cancel')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+
+      expect(find.byKey(const Key('user-security-new-password')), findsNothing);
+    });
+    testWidgets('session revocation requires confirmation', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onRevoke = () async {
+        calls++;
+
+        return const AdminSessionRevocation(revokedCount: 3);
+      };
+
+      await pumpDetails(tester, harness);
+
+      await tapVisibleControl(
+        tester,
+        find.byKey(const Key('user-details-revoke-sessions')),
+      );
+
+      expect(find.text('Revoke all sessions?'), findsOneWidget);
+
+      expect(calls, 0);
+
+      await tester.tap(find.byKey(const Key('user-security-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+
+      expect(harness.actionsCubit.state.revokedCount, 3);
+    });
+    testWidgets('cancelled session revocation does not submit', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onRevoke = () async {
+        calls++;
+
+        return const AdminSessionRevocation(revokedCount: 1);
+      };
+
+      await pumpDetails(tester, harness);
+
+      await tapVisibleControl(
+        tester,
+        find.byKey(const Key('user-details-revoke-sessions')),
+      );
+
+      await tester.tap(find.byKey(const Key('user-security-cancel')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+    });
+    testWidgets('administrator cannot manage own security', (tester) async {
+      final selfUser = AdminUser(
+        id: adminIdentity.id,
+        username: adminIdentity.username,
+        email: null,
+        displayName: adminIdentity.displayName,
+        isActive: true,
+        isAdmin: true,
+        createdAt: DateTime.utc(2026, 11, 27),
+      );
+
+      final harness = await createHarness(user: selfUser);
+
+      addTearDown(harness.dispose);
+
+      await pumpDetails(tester, harness);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('user-details-reset-password')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final resetButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-reset-password')),
+      );
+
+      final revokeButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-revoke-sessions')),
+      );
+
+      expect(resetButton.onPressed, isNull);
+      expect(revokeButton.onPressed, isNull);
+
+      expect(
+        find.textContaining('Use your personal account settings'),
+        findsOneWidget,
+      );
+    });
+    testWidgets('old session cannot confirm session revocation', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onRevoke = () async {
+        calls++;
+
+        return const AdminSessionRevocation(revokedCount: 1);
+      };
+
+      await pumpDetails(tester, harness);
+
+      final revoke = find.byKey(const Key('user-details-revoke-sessions'));
+
+      await tapVisibleControl(tester, revoke);
+
+      await harness.authCubit.acceptLogin(
+        const LoginResult(user: adminIdentity),
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('user-security-confirm')));
 
       await tester.pumpAndSettle();
 

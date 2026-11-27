@@ -1,3 +1,4 @@
+import 'package:beenaround/features/administration/presentation/widgets/user_security_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -68,6 +69,13 @@ class UserDetailsPage extends StatelessWidget {
                     const SizedBox(height: 12),
 
                     _AccountManagement(user: user, state: state),
+                    const SizedBox(height: 32),
+
+                    const _SectionHeading(title: 'SECURITY'),
+
+                    const SizedBox(height: 12),
+
+                    UserSecurityActions(user: user, state: state),
 
                     if (state.isSubmitting) ...[
                       const SizedBox(height: 24),
