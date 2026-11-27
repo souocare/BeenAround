@@ -9,9 +9,15 @@ import '../domain/administration_failure.dart';
 import '../domain/administration_repository.dart';
 import '../domain/admin_users_page.dart';
 import '../domain/user_management_repository.dart';
+import '../domain/admin_session_revocation.dart';
+import '../domain/admin_user_action_failure.dart';
+import '../domain/admin_user_actions_repository.dart';
 
 class ApiAdministrationRepository
-    implements AdministrationRepository, UserManagementRepository {
+    implements
+        AdministrationRepository,
+        UserManagementRepository,
+        AdminUserActionsRepository {
   const ApiAdministrationRepository({required this.apiClient});
 
   final ApiClient apiClient;
@@ -164,6 +170,150 @@ class ApiAdministrationRepository
     } on DioException catch (error) {
       throw _mapError(error);
     } on AdministrationException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  Exception _mapUserActionError(DioException error) {
+    switch (error.response?.statusCode) {
+      case 404:
+        return const AdminUserActionException(AdminUserActionFailure.notFound);
+
+      case 409:
+        return const AdminUserActionException(AdminUserActionFailure.conflict);
+
+      case 422:
+        return const AdminUserActionException(
+          AdminUserActionFailure.validation,
+        );
+
+      default:
+        return _mapError(error);
+    }
+  }
+
+  @override
+  Future<AdminUser> setUserActive({
+    required String userId,
+    required bool isActive,
+  }) async {
+    try {
+      final response = await apiClient.dio.patch<Map<String, dynamic>>(
+        '$_usersEndpoint/${Uri.encodeComponent(userId)}/status',
+        data: {'is_active': isActive},
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing administrative user status response.',
+        );
+      }
+
+      return AdminUser.fromJson(data);
+    } on DioException catch (error) {
+      throw _mapUserActionError(error);
+    } on AdministrationException {
+      rethrow;
+    } on AdminUserActionException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  @override
+  Future<AdminUser> setUserAdmin({
+    required String userId,
+    required bool isAdmin,
+  }) async {
+    try {
+      final response = await apiClient.dio.patch<Map<String, dynamic>>(
+        '$_usersEndpoint/${Uri.encodeComponent(userId)}/admin-status',
+        data: {'is_admin': isAdmin},
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing administrative privileges response.',
+        );
+      }
+
+      return AdminUser.fromJson(data);
+    } on DioException catch (error) {
+      throw _mapUserActionError(error);
+    } on AdministrationException {
+      rethrow;
+    } on AdminUserActionException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  @override
+  Future<void> resetUserPassword({
+    required String userId,
+    required String newPassword,
+  }) async {
+    try {
+      final response = await apiClient.dio.post<void>(
+        '$_usersEndpoint/${Uri.encodeComponent(userId)}/password-reset',
+        data: {'new_password': newPassword},
+      );
+
+      if (response.statusCode != 204) {
+        throw const FormatException(
+          'Unexpected administrative password reset status.',
+        );
+      }
+    } on DioException catch (error) {
+      throw _mapUserActionError(error);
+    } on AdministrationException {
+      rethrow;
+    } on AdminUserActionException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  @override
+  Future<AdminSessionRevocation> revokeUserSessions({
+    required String userId,
+  }) async {
+    try {
+      final response = await apiClient.dio.post<Map<String, dynamic>>(
+        '$_usersEndpoint/${Uri.encodeComponent(userId)}/sessions/revoke',
+      );
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing administrative session revocation response.',
+        );
+      }
+
+      return AdminSessionRevocation.fromJson(data);
+    } on DioException catch (error) {
+      throw _mapUserActionError(error);
+    } on AdministrationException {
+      rethrow;
+    } on AdminUserActionException {
       rethrow;
     } catch (error) {
       if (error is StateError) rethrow;

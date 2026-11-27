@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:beenaround/features/administration/domain/user_management_repository.dart';
 import 'package:beenaround/features/administration/domain/admin_user_create_request.dart';
 import 'package:beenaround/features/administration/domain/admin_user_creation_failure.dart';
+import 'package:beenaround/features/administration/domain/admin_user_action_failure.dart';
 
 class FakeHttpAdapter implements HttpClientAdapter {
   FakeHttpAdapter(this.handler);
@@ -600,6 +601,301 @@ void main() {
 
       await expectLater(
         repository.createUser(request),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+  });
+  group('ApiAdministrationRepository - User Actions', () {
+    const userId = '550e8400-e29b-41d4-a716-446655440000';
+
+    const userJson = <String, dynamic>{
+      'id': userId,
+      'username': 'johndoe',
+      'email': 'john@example.com',
+      'display_name': 'John Doe',
+      'is_active': true,
+      'is_admin': false,
+      'created_at': '2026-11-27T02:00:00Z',
+    };
+
+    Matcher actionFailure(AdminUserActionFailure failure) {
+      return isA<AdminUserActionException>().having(
+        (error) => error.failure,
+        'failure',
+        failure,
+      );
+    }
+
+    test('PATCH status activates a user', () async {
+      final client = createClient((options) {
+        expect(options.method, 'PATCH');
+
+        expect(options.uri.path, '/api/v1/admin/users/$userId/status');
+
+        expect(options.data, {'is_active': true});
+
+        return jsonResponse(userJson);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.setUserActive(
+        userId: userId,
+        isActive: true,
+      );
+
+      expect(result.id, userId);
+      expect(result.isActive, isTrue);
+    });
+
+    test('PATCH status deactivates a user', () async {
+      final client = createClient((options) {
+        expect(options.method, 'PATCH');
+        expect(options.data, {'is_active': false});
+
+        return jsonResponse({...userJson, 'is_active': false});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.setUserActive(
+        userId: userId,
+        isActive: false,
+      );
+
+      expect(result.isActive, isFalse);
+    });
+
+    test('PATCH admin-status grants administrator privileges', () async {
+      final client = createClient((options) {
+        expect(options.method, 'PATCH');
+
+        expect(options.uri.path, '/api/v1/admin/users/$userId/admin-status');
+
+        expect(options.data, {'is_admin': true});
+
+        return jsonResponse({...userJson, 'is_admin': true});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.setUserAdmin(
+        userId: userId,
+        isAdmin: true,
+      );
+
+      expect(result.isAdmin, isTrue);
+    });
+
+    test('PATCH admin-status removes administrator privileges', () async {
+      final client = createClient((options) {
+        expect(options.method, 'PATCH');
+        expect(options.data, {'is_admin': false});
+
+        return jsonResponse({...userJson, 'is_admin': false});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.setUserAdmin(
+        userId: userId,
+        isAdmin: false,
+      );
+
+      expect(result.isAdmin, isFalse);
+    });
+
+    test('POST password-reset uses the correct contract', () async {
+      final client = createClient((options) {
+        expect(options.method, 'POST');
+
+        expect(options.uri.path, '/api/v1/admin/users/$userId/password-reset');
+
+        expect(options.data, {'new_password': 'secure-password-123'});
+
+        return jsonResponse(null, statusCode: 204);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await repository.resetUserPassword(
+        userId: userId,
+        newPassword: 'secure-password-123',
+      );
+    });
+
+    test('POST password-reset preserves password whitespace', () async {
+      final client = createClient((options) {
+        expect(options.data['new_password'], '  secure-password-123  ');
+
+        return jsonResponse(null, statusCode: 204);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await repository.resetUserPassword(
+        userId: userId,
+        newPassword: '  secure-password-123  ',
+      );
+    });
+
+    test('POST password-reset rejects unexpected status', () async {
+      final client = createClient((options) {
+        return jsonResponse(null, statusCode: 200);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.resetUserPassword(
+          userId: userId,
+          newPassword: 'secure-password-123',
+        ),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('POST sessions/revoke parses revoked count', () async {
+      final client = createClient((options) {
+        expect(options.method, 'POST');
+
+        expect(options.uri.path, '/api/v1/admin/users/$userId/sessions/revoke');
+
+        return jsonResponse({'revoked_count': 4});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.revokeUserSessions(userId: userId);
+
+      expect(result.revokedCount, 4);
+    });
+
+    test('POST sessions/revoke accepts zero revoked sessions', () async {
+      final client = createClient((options) {
+        return jsonResponse({'revoked_count': 0});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      final result = await repository.revokeUserSessions(userId: userId);
+
+      expect(result.revokedCount, 0);
+    });
+
+    test('POST sessions/revoke rejects malformed response', () async {
+      final client = createClient((options) {
+        return jsonResponse({'revoked_count': -1});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.revokeUserSessions(userId: userId),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('PATCH maps missing user to notFound', () async {
+      final client = createClient((options) {
+        return jsonResponse({'detail': 'User not found.'}, statusCode: 404);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.setUserActive(userId: userId, isActive: false),
+        throwsA(actionFailure(AdminUserActionFailure.notFound)),
+      );
+    });
+
+    test('PATCH maps conflict to domain failure', () async {
+      final client = createClient((options) {
+        return jsonResponse({
+          'detail': 'Operation conflicts with account rules.',
+        }, statusCode: 409);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.setUserAdmin(userId: userId, isAdmin: false),
+        throwsA(actionFailure(AdminUserActionFailure.conflict)),
+      );
+    });
+
+    test('password reset maps 422 to validation failure', () async {
+      final client = createClient((options) {
+        return jsonResponse({'detail': 'Invalid password.'}, statusCode: 422);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.resetUserPassword(
+          userId: userId,
+          newPassword: 'secure-password-123',
+        ),
+        throwsA(actionFailure(AdminUserActionFailure.validation)),
+      );
+    });
+
+    test('actions map 401 to unauthorized', () async {
+      final client = createClient((options) {
+        return jsonResponse({
+          'detail': 'Authentication required.',
+        }, statusCode: 401);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.revokeUserSessions(userId: userId),
+        throwsA(administrationFailure(AdministrationFailure.unauthorized)),
+      );
+    });
+
+    test('actions map 403 to forbidden', () async {
+      final client = createClient((options) {
+        return jsonResponse({
+          'detail': 'Administrator access required.',
+        }, statusCode: 403);
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.setUserActive(userId: userId, isActive: false),
+        throwsA(administrationFailure(AdministrationFailure.forbidden)),
+      );
+    });
+
+    test('actions map connection failure to unavailable', () async {
+      final client = createClient((options) {
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+          message: 'Connection failed.',
+        );
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.revokeUserSessions(userId: userId),
+        throwsA(administrationFailure(AdministrationFailure.unavailable)),
+      );
+    });
+
+    test('PATCH rejects malformed user response', () async {
+      final client = createClient((options) {
+        return jsonResponse({'username': 'incomplete'});
+      });
+
+      final repository = ApiAdministrationRepository(apiClient: client);
+
+      await expectLater(
+        repository.setUserActive(userId: userId, isActive: false),
         throwsA(administrationFailure(AdministrationFailure.unexpected)),
       );
     });
