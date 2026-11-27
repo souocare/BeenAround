@@ -6,6 +6,7 @@ import '../../application/admin_user_actions_state.dart';
 import '../../domain/admin_user.dart';
 import '../../domain/admin_user_action_failure.dart';
 import '../../domain/administration_failure.dart';
+import '../../../auth/application/auth_cubit.dart';
 
 /// Displays the administrative details of one user account.
 ///
@@ -59,6 +60,14 @@ class UserDetailsPage extends StatelessWidget {
                     const SizedBox(height: 12),
 
                     _AccountStatus(user: user),
+
+                    const SizedBox(height: 32),
+
+                    const _SectionHeading(title: 'ACCOUNT MANAGEMENT'),
+
+                    const SizedBox(height: 12),
+
+                    _AccountManagement(user: user, state: state),
 
                     if (state.isSubmitting) ...[
                       const SizedBox(height: 24),
@@ -369,6 +378,304 @@ class _AccountStatus extends StatelessWidget {
             label: 'Administrator',
             value: user.isAdmin ? 'Yes' : 'No',
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Account management
+// -----------------------------------------------------------------------------
+
+class _AccountManagement extends StatelessWidget {
+  const _AccountManagement({required this.user, required this.state});
+
+  final AdminUser user;
+  final AdminUserActionsState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final authCubit = context.read<AuthCubit>();
+    final authState = authCubit.state;
+    final administrator = authState.user;
+
+    final isSelf = administrator?.id == user.id;
+
+    final canManage =
+        authState.isAuthenticated &&
+        administrator?.isAdmin == true &&
+        !isSelf &&
+        state.canSubmit;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isSelf) ...[
+          const _AccountManagementNotice(
+            message:
+                'You cannot modify your own account through '
+                'instance administration.',
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Account Status',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+
+                    const SizedBox(height: 6),
+
+                    Text(
+                      user.isActive
+                          ? 'This account can sign in to BeenAround.'
+                          : 'This account is currently unable to sign in.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    OutlinedButton.icon(
+                      key: const Key('user-details-toggle-active'),
+                      onPressed: canManage
+                          ? () => _confirmActiveChange(context, authCubit)
+                          : null,
+                      icon: Icon(
+                        user.isActive
+                            ? Icons.person_off_outlined
+                            : Icons.person_add_alt_1_outlined,
+                      ),
+                      label: Text(
+                        user.isActive
+                            ? 'Deactivate Account'
+                            : 'Activate Account',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const Divider(height: 1),
+
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Administrator Privileges',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+
+                    const SizedBox(height: 6),
+
+                    Text(
+                      user.isAdmin
+                          ? 'This account can manage instance users.'
+                          : 'This account has standard user permissions.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    OutlinedButton.icon(
+                      key: const Key('user-details-toggle-admin'),
+                      onPressed: canManage
+                          ? () => _confirmAdminChange(context, authCubit)
+                          : null,
+                      icon: Icon(
+                        user.isAdmin
+                            ? Icons.admin_panel_settings_outlined
+                            : Icons.add_moderator_outlined,
+                      ),
+                      label: Text(
+                        user.isAdmin
+                            ? 'Remove Administrator'
+                            : 'Grant Administrator',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  bool _isSameAdministratorSession(
+    AuthCubit authCubit,
+    int sessionGeneration,
+    String administratorId,
+  ) {
+    final authState = authCubit.state;
+    final administrator = authState.user;
+
+    return authCubit.sessionGeneration == sessionGeneration &&
+        authState.isAuthenticated &&
+        administrator != null &&
+        administrator.isAdmin &&
+        administrator.id == administratorId &&
+        administrator.id != user.id;
+  }
+
+  Future<void> _confirmActiveChange(
+    BuildContext context,
+    AuthCubit authCubit,
+  ) async {
+    final administrator = authCubit.state.user;
+
+    if (administrator == null) return;
+
+    final sessionGeneration = authCubit.sessionGeneration;
+    final administratorId = administrator.id;
+    final actionsCubit = context.read<AdminUserActionsCubit>();
+
+    final nextActive = !user.isActive;
+
+    final confirmed = await _showConfirmation(
+      context: context,
+      title: nextActive ? 'Activate account?' : 'Deactivate account?',
+      message: nextActive
+          ? 'This will allow ${user.username} to sign in again.'
+          : 'This will prevent ${user.username} from signing in '
+                'and revoke their existing sessions.',
+      confirmLabel: nextActive ? 'Activate' : 'Deactivate',
+    );
+
+    if (confirmed != true) return;
+
+    if (!_isSameAdministratorSession(
+      authCubit,
+      sessionGeneration,
+      administratorId,
+    )) {
+      return;
+    }
+
+    if (actionsCubit.isClosed ||
+        !actionsCubit.state.canSubmit ||
+        actionsCubit.state.user?.id != user.id ||
+        actionsCubit.state.user?.isActive != user.isActive) {
+      return;
+    }
+
+    await actionsCubit.setUserActive(nextActive);
+  }
+
+  Future<void> _confirmAdminChange(
+    BuildContext context,
+    AuthCubit authCubit,
+  ) async {
+    final administrator = authCubit.state.user;
+
+    if (administrator == null) return;
+
+    final sessionGeneration = authCubit.sessionGeneration;
+    final administratorId = administrator.id;
+    final actionsCubit = context.read<AdminUserActionsCubit>();
+
+    final nextAdmin = !user.isAdmin;
+
+    final confirmed = await _showConfirmation(
+      context: context,
+      title: nextAdmin
+          ? 'Grant administrator privileges?'
+          : 'Remove administrator privileges?',
+      message: nextAdmin
+          ? '${user.username} will be able to manage users '
+                'and instance administration settings.'
+          : '${user.username} will lose access to '
+                'instance administration settings.',
+      confirmLabel: nextAdmin ? 'Grant Administrator' : 'Remove Administrator',
+    );
+
+    if (confirmed != true) return;
+
+    if (!_isSameAdministratorSession(
+      authCubit,
+      sessionGeneration,
+      administratorId,
+    )) {
+      return;
+    }
+
+    if (actionsCubit.isClosed ||
+        !actionsCubit.state.canSubmit ||
+        actionsCubit.state.user?.id != user.id ||
+        actionsCubit.state.user?.isAdmin != user.isAdmin) {
+      return;
+    }
+
+    await actionsCubit.setUserAdmin(nextAdmin);
+  }
+
+  Future<bool?> _showConfirmation({
+    required BuildContext context,
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              key: const Key('user-action-cancel'),
+              onPressed: () {
+                Navigator.of(dialogContext).pop(false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('user-action-confirm'),
+              onPressed: () {
+                Navigator.of(dialogContext).pop(true);
+              },
+              child: Text(confirmLabel),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AccountManagementNotice extends StatelessWidget {
+  const _AccountManagementNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(child: Text(message)),
         ],
       ),
     );

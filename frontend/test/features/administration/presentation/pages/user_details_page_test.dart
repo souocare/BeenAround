@@ -193,12 +193,31 @@ Future<void> pumpDetails(WidgetTester tester, TestHarness harness) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(useMaterial3: true, brightness: Brightness.dark),
-      home: BlocProvider<AdminUserActionsCubit>.value(
-        value: harness.actionsCubit,
+      home: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthCubit>.value(value: harness.authCubit),
+          BlocProvider<AdminUserActionsCubit>.value(
+            value: harness.actionsCubit,
+          ),
+        ],
         child: const UserDetailsPage(),
       ),
     ),
   );
+}
+
+/// Scrolls the user details page to reveal operation feedback.
+///
+/// The account management section makes the page taller than
+/// the test viewport, so feedback can be outside the visible area.
+Future<void> scrollDetailsToBottom(WidgetTester tester) async {
+  final listView = find.byType(ListView);
+
+  expect(listView, findsOneWidget);
+
+  await tester.drag(listView, const Offset(0, -700));
+
+  await tester.pump();
 }
 
 void main() {
@@ -290,6 +309,8 @@ void main() {
       expect(find.text('Inactive'), findsOneWidget);
       expect(find.text('Active'), findsNothing);
 
+      await scrollDetailsToBottom(tester);
+
       expect(find.text('Account status updated successfully.'), findsOneWidget);
     });
 
@@ -310,9 +331,14 @@ void main() {
 
       await tester.pump();
 
-      expect(find.text('Updating account...'), findsOneWidget);
+      // The selected account must retain its confirmed status.
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Inactive'), findsNothing);
+
+      // Reveal the progress indicator further down the page.
+      await scrollDetailsToBottom(tester);
+
+      expect(find.text('Updating account...'), findsOneWidget);
 
       pending.complete(makeUser(isActive: false));
 
@@ -337,6 +363,7 @@ void main() {
       expect(await harness.actionsCubit.setUserAdmin(true), isTrue);
 
       await tester.pump();
+      await scrollDetailsToBottom(tester);
 
       expect(find.text('Administrator'), findsWidgets);
 
@@ -361,6 +388,8 @@ void main() {
 
       await tester.pump();
 
+      await scrollDetailsToBottom(tester);
+
       expect(find.text('3 sessions revoked.'), findsOneWidget);
     });
 
@@ -378,6 +407,8 @@ void main() {
       expect(await harness.actionsCubit.revokeSessions(), isTrue);
 
       await tester.pump();
+
+      await scrollDetailsToBottom(tester);
 
       expect(find.text('No sessions needed revocation.'), findsOneWidget);
     });
@@ -400,6 +431,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('Active'), findsOneWidget);
+
+      await scrollDetailsToBottom(tester);
 
       expect(
         find.textContaining('Unable to connect to the server.'),
@@ -488,6 +521,236 @@ void main() {
       expect(find.text('User information is unavailable.'), findsOneWidget);
 
       expect(find.text('John Doe'), findsNothing);
+    });
+    testWidgets('shows account management actions', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      await pumpDetails(tester, harness);
+
+      expect(find.text('ACCOUNT MANAGEMENT'), findsOneWidget);
+
+      expect(find.text('Deactivate Account'), findsOneWidget);
+
+      expect(find.text('Grant Administrator'), findsOneWidget);
+    });
+    testWidgets('deactivation requires confirmation', (tester) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onActive = (value) async {
+        calls++;
+
+        expect(value, isFalse);
+
+        return makeUser(isActive: false);
+      };
+
+      await pumpDetails(tester, harness);
+
+      final deactivate = find.byKey(const Key('user-details-toggle-active'));
+
+      await tester.ensureVisible(deactivate);
+      await tester.pumpAndSettle();
+
+      await tester.tap(deactivate);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deactivate account?'), findsOneWidget);
+
+      // No request before confirmation.
+      expect(calls, 0);
+
+      await tester.tap(find.byKey(const Key('user-action-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+
+      expect(find.text('Inactive'), findsOneWidget);
+
+      expect(find.text('Activate Account'), findsOneWidget);
+    });
+    testWidgets('cancelled deactivation does not mutate account', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onActive = (_) async {
+        calls++;
+        return makeUser(isActive: false);
+      };
+
+      await pumpDetails(tester, harness);
+
+      final deactivate = find.byKey(const Key('user-details-toggle-active'));
+
+      await tester.ensureVisible(deactivate);
+      await tester.pumpAndSettle();
+
+      await tester.tap(deactivate);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('user-action-cancel')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+      expect(find.text('Active'), findsOneWidget);
+    });
+    testWidgets('granting administrator privileges requires confirmation', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onAdmin = (value) async {
+        calls++;
+
+        expect(value, isTrue);
+
+        return makeUser(isAdmin: true);
+      };
+
+      await pumpDetails(tester, harness);
+
+      final grant = find.byKey(const Key('user-details-toggle-admin'));
+
+      await tester.ensureVisible(grant);
+      await tester.pumpAndSettle();
+
+      await tester.tap(grant);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Grant administrator privileges?'), findsOneWidget);
+
+      expect(calls, 0);
+
+      await tester.tap(find.byKey(const Key('user-action-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 1);
+
+      expect(find.text('Remove Administrator'), findsOneWidget);
+    });
+    testWidgets('administrator cannot manage own account', (tester) async {
+      final selfUser = AdminUser(
+        id: adminIdentity.id,
+        username: adminIdentity.username,
+        email: null,
+        displayName: adminIdentity.displayName,
+        isActive: true,
+        isAdmin: true,
+        createdAt: DateTime.utc(2026, 11, 27),
+      );
+
+      final harness = await createHarness(user: selfUser);
+
+      addTearDown(harness.dispose);
+
+      await pumpDetails(tester, harness);
+
+      expect(
+        find.textContaining('You cannot modify your own account'),
+        findsOneWidget,
+      );
+
+      final activeButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-toggle-active')),
+      );
+
+      final adminButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-toggle-admin')),
+      );
+
+      expect(activeButton.onPressed, isNull);
+      expect(adminButton.onPressed, isNull);
+    });
+    testWidgets('submitting disables account management actions', (
+      tester,
+    ) async {
+      final pending = Completer<AdminUser>();
+
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      harness.repository.onActive = (_) => pending.future;
+
+      await pumpDetails(tester, harness);
+
+      final operation = harness.actionsCubit.setUserActive(false);
+
+      await tester.pump();
+
+      final activeButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-toggle-active')),
+      );
+
+      final adminButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('user-details-toggle-admin')),
+      );
+
+      expect(activeButton.onPressed, isNull);
+      expect(adminButton.onPressed, isNull);
+
+      pending.complete(makeUser(isActive: false));
+
+      expect(await operation, isTrue);
+
+      await tester.pump();
+    });
+    testWidgets('confirmation from previous session cannot mutate account', (
+      tester,
+    ) async {
+      final harness = await createHarness();
+
+      addTearDown(harness.dispose);
+
+      var calls = 0;
+
+      harness.repository.onActive = (_) async {
+        calls++;
+        return makeUser(isActive: false);
+      };
+
+      await pumpDetails(tester, harness);
+
+      final deactivate = find.byKey(const Key('user-details-toggle-active'));
+
+      await tester.ensureVisible(deactivate);
+      await tester.pumpAndSettle();
+
+      await tester.tap(deactivate);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deactivate account?'), findsOneWidget);
+
+      // Replace the authenticated session while confirmation is open.
+      await harness.authCubit.acceptLogin(
+        const LoginResult(user: adminIdentity),
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('user-action-confirm')));
+
+      await tester.pumpAndSettle();
+
+      expect(calls, 0);
+      expect(harness.actionsCubit.state.user, isNull);
     });
   });
 }
