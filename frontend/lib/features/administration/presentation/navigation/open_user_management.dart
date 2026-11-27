@@ -57,22 +57,29 @@ Future<void> openUserManagement(BuildContext context) async {
         return const SizedBox.shrink();
       }
 
-      return BlocListener<AuthCubit, AuthState>(
-        bloc: authCubit,
-        listenWhen: (_, __) => !hasValidAdministratorSession(),
-        listener: (_, _) {
-          final routeNavigator = route.navigator;
+      return RepositoryProvider<UserManagementRepository>.value(
+        value: repository,
+        child: BlocProvider<AuthCubit>.value(
+          value: authCubit,
+          child: BlocListener<AuthCubit, AuthState>(
+            bloc: authCubit,
+            listenWhen: (_, __) => !hasValidAdministratorSession(),
+            listener: (_, _) {
+              final routeNavigator = route.navigator;
 
-          if (routeNavigator != null) {
-            routeNavigator.removeRoute(route);
-          }
-        },
-        child: BlocProvider<UserManagementCubit>(
-          lazy: false,
-          create: (_) =>
-              UserManagementCubit(repository: repository, authCubit: authCubit)
-                ..loadUsers(),
-          child: const UserManagementPage(),
+              if (routeNavigator != null) {
+                routeNavigator.removeRoute(route);
+              }
+            },
+            child: BlocProvider<UserManagementCubit>(
+              lazy: false,
+              create: (_) => UserManagementCubit(
+                repository: repository,
+                authCubit: authCubit,
+              )..loadUsers(),
+              child: const UserManagementPage(),
+            ),
+          ),
         ),
       );
     },

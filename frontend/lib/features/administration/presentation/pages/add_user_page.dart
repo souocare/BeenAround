@@ -126,6 +126,8 @@ class _AddUserPageState extends State<AddUserPage> {
 
     if (createdUser == null) return;
 
+    _passwordController.clear();
+
     Navigator.of(context).pop(createdUser);
   }
 

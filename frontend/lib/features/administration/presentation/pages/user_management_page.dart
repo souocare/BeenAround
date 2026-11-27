@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:beenaround/features/administration/presentation/navigation/open_add_user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -61,6 +62,22 @@ class _UserManagementPageState extends State<UserManagementPage> {
     _searchController.clear();
 
     context.read<UserManagementCubit>().setSearch('');
+  }
+
+  Future<void> _openAddUser() async {
+    final usersCubit = context.read<UserManagementCubit>();
+
+    final createdUser = await openAddUser(context);
+
+    if (!mounted || createdUser == null || usersCubit.isClosed) {
+      return;
+    }
+
+    // The new account may not match the currently selected filters.
+    //
+    // Always ask the server for the first page using the existing
+    // search and filters. Never insert an account manually.
+    await usersCubit.loadFirstPage();
   }
 
   void _clearFilters() {
@@ -166,6 +183,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
           'Search and review accounts on this BeenAround instance.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.tonalIcon(
+            key: const Key('user-management-add-user'),
+            onPressed: _openAddUser,
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: const Text('Add User'),
           ),
         ),
       ],

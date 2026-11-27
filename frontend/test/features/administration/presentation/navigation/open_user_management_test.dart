@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:beenaround/features/administration/domain/admin_user.dart';
+import 'package:beenaround/features/administration/domain/admin_user_create_request.dart';
 import 'package:beenaround/features/administration/domain/admin_users_page.dart';
 import 'package:beenaround/features/administration/domain/user_management_repository.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_user_management.dart';
@@ -35,6 +37,16 @@ const regularUser = AuthenticatedUser(
   isAdmin: false,
 );
 
+final createdAccount = AdminUser(
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  username: 'johndoe',
+  email: null,
+  displayName: null,
+  isActive: true,
+  isAdmin: false,
+  createdAt: DateTime.utc(2026, 11, 27),
+);
+
 class FakeSessionRepository implements SessionRepository {
   @override
   Future<AuthenticatedUser> getCurrentUser({String? accessToken}) async {
@@ -52,8 +64,11 @@ class FakeSessionRepository implements SessionRepository {
 
 class FakeUserManagementRepository implements UserManagementRepository {
   int requestCount = 0;
+  int createCount = 0;
 
   Future<AdminUsersPage> Function()? onGet;
+
+  Future<AdminUser> Function(AdminUserCreateRequest request)? onCreate;
 
   @override
   Future<AdminUsersPage> getUsers({
@@ -72,6 +87,19 @@ class FakeUserManagementRepository implements UserManagementRepository {
     }
 
     return handler();
+  }
+
+  @override
+  Future<AdminUser> createUser(AdminUserCreateRequest request) {
+    createCount++;
+
+    final handler = onCreate;
+
+    if (handler == null) {
+      throw UnimplementedError('Create user handler not configured.');
+    }
+
+    return handler(request);
   }
 }
 
@@ -93,6 +121,19 @@ class TestHomePage extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> submitAddUserForm(WidgetTester tester) async {
+  final submitButton = find.byKey(const Key('add-user-submit'));
+
+  await tester.ensureVisible(submitButton);
+
+  // Allow the scroll animation and layout changes to complete.
+  await tester.pumpAndSettle();
+
+  await tester.tap(submitButton);
+
+  await tester.pump();
 }
 
 void main() {
@@ -130,6 +171,28 @@ void main() {
       ),
     );
   }
+
+  testWidgets('administrator can open Add User from User Management', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Open User Management'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('User Management'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('user-management-add-user')));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add User'), findsOneWidget);
+
+    expect(find.byKey(const Key('add-user-username')), findsOneWidget);
+
+    expect(find.byKey(const Key('add-user-password')), findsOneWidget);
+  });
 
   testWidgets('administrator can open User Management', (tester) async {
     await pumpApp(tester);
@@ -243,5 +306,116 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('User Management'), findsNothing);
+  });
+  testWidgets('successful creation returns to list and reloads first page', (
+    tester,
+  ) async {
+    repository.onCreate = (_) async => createdAccount;
+
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Open User Management'));
+
+    await tester.pumpAndSettle();
+
+    expect(repository.requestCount, 1);
+
+    await tester.tap(find.byKey(const Key('user-management-add-user')));
+
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('add-user-username')),
+      'johndoe',
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('add-user-password')),
+      'secure-password-123',
+    );
+
+    await submitAddUserForm(tester);
+
+    await tester.pumpAndSettle();
+
+    expect(repository.createCount, 1);
+
+    // The form must have been closed.
+    expect(find.text('Add User'), findsOneWidget);
+
+    // The account list must have been reloaded.
+    expect(repository.requestCount, 2);
+
+    expect(find.text('User Management'), findsOneWidget);
+  });
+  testWidgets('switching accounts removes Add User route', (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Open User Management'));
+
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('user-management-add-user')));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add User'), findsOneWidget);
+
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('add-user-username')), findsNothing);
+
+    expect(find.text('User Management'), findsNothing);
+
+    expect(find.text('Open User Management'), findsOneWidget);
+  });
+  testWidgets('pending creation cannot restore route after session change', (
+    tester,
+  ) async {
+    final pending = Completer<AdminUser>();
+
+    repository.onCreate = (_) => pending.future;
+
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Open User Management'));
+
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('user-management-add-user')));
+
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('add-user-username')),
+      'johndoe',
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('add-user-password')),
+      'secure-password-123',
+    );
+
+    await submitAddUserForm(tester);
+
+    expect(repository.createCount, 1);
+
+    // The request is still in flight.
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('add-user-username')), findsNothing);
+
+    // The backend response arrives after the old route was removed.
+    pending.complete(createdAccount);
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('User Management'), findsNothing);
+
+    expect(find.byKey(const Key('add-user-username')), findsNothing);
   });
 }
