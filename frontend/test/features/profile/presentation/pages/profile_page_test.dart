@@ -329,34 +329,31 @@ void main() {
     expect(find.text('User Management'), findsNothing);
     expect(find.text('Instance Settings'), findsNothing);
   });
-  testWidgets('future administration features remain disabled', (tester) async {
-    await pumpProfile(tester, isAdmin: true);
+  testWidgets(
+    'implemented administration features are enabled for administrators',
+    (tester) async {
+      await pumpProfile(tester, isAdmin: true);
 
-    final userManagement = tester.widget<ProfileSettingsTile>(
-      find.widgetWithText(ProfileSettingsTile, 'User Management'),
-    );
+      final userManagement = tester.widget<ProfileSettingsTile>(
+        find.widgetWithText(ProfileSettingsTile, 'User Management'),
+      );
 
-    final instanceSettings = tester.widget<ProfileSettingsTile>(
-      find.widgetWithText(ProfileSettingsTile, 'Instance Settings'),
-    );
+      final serverOverview = tester.widget<ProfileSettingsTile>(
+        find.widgetWithText(ProfileSettingsTile, 'Server Overview'),
+      );
 
-    expect(userManagement.onTap, isNull);
-    expect(instanceSettings.onTap, isNull);
-  });
-  testWidgets('future administration features remain disabled', (tester) async {
-    await pumpProfile(tester, isAdmin: true);
+      final instanceSettings = tester.widget<ProfileSettingsTile>(
+        find.widgetWithText(ProfileSettingsTile, 'Instance Settings'),
+      );
 
-    final userManagement = tester.widget<ProfileSettingsTile>(
-      find.widgetWithText(ProfileSettingsTile, 'User Management'),
-    );
+      // Implemented administrative features are available.
+      expect(userManagement.onTap, isNotNull);
+      expect(serverOverview.onTap, isNotNull);
 
-    final instanceSettings = tester.widget<ProfileSettingsTile>(
-      find.widgetWithText(ProfileSettingsTile, 'Instance Settings'),
-    );
-
-    expect(userManagement.onTap, isNull);
-    expect(instanceSettings.onTap, isNull);
-  });
+      // Future functionality remains unavailable.
+      expect(instanceSettings.onTap, isNull);
+    },
+  );
   testWidgets('Server Overview is enabled for administrators', (tester) async {
     await pumpProfile(tester, isAdmin: true);
 

@@ -1,6 +1,7 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
+import 'package:beenaround/features/preferences/presentation/appearance_theme_mapper.dart';
 import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
 import 'package:beenaround/features/statistics/domain/geography_milestones.dart';
 import 'package:beenaround/features/statistics/domain/geography_personal_details.dart';
@@ -51,6 +52,15 @@ import '../../features/trips/application/trip_associations_cubit_test.dart';
 import 'package:beenaround/features/statistics/domain/statistics_overview.dart';
 import 'package:beenaround/features/statistics/domain/statistics_repository.dart';
 import 'package:beenaround/features/statistics/domain/geography_rankings.dart';
+import 'package:beenaround/features/auth/application/auth_cubit.dart';
+import 'package:beenaround/features/auth/data/login_repository.dart';
+import 'package:beenaround/features/auth/data/session_repository.dart';
+import 'package:beenaround/features/auth/domain/mobile_session.dart';
+
+import 'package:beenaround/features/preferences/application/preferences_cubit.dart';
+import 'package:beenaround/features/preferences/application/preferences_state.dart';
+import 'package:beenaround/features/preferences/domain/preferences_repository.dart';
+import 'package:beenaround/features/preferences/domain/user_preferences.dart';
 
 class FakeCountriesRepository implements CountriesRepository {
   @override
@@ -351,8 +361,56 @@ class FakeStatisticsRepository extends Fake implements StatisticsRepository {
   }
 }
 
+class FakeShellSessionRepository implements SessionRepository {
+  FakeShellSessionRepository(this.user);
+
+  final AuthenticatedUser user;
+
+  @override
+  Future<AuthenticatedUser> getCurrentUser({String? accessToken}) async {
+    return user;
+  }
+
+  @override
+  Future<MobileSession> refreshMobileSession(String refreshToken) {
+    throw UnimplementedError(
+      'Mobile token refresh is not used by AppShell tests.',
+    );
+  }
+
+  @override
+  Future<void> logout({String? refreshToken}) async {}
+}
+
+class FakeShellPreferencesRepository implements PreferencesRepository {
+  UserPreferences preferences = UserPreferences.defaults;
+
+  @override
+  Future<UserPreferences> getPreferences() async {
+    return preferences;
+  }
+
+  @override
+  Future<UserPreferences> updatePreferences({
+    AppearancePreference? appearance,
+    LanguagePreference? language,
+    DistanceUnit? distanceUnit,
+    CountryCountingSystem? countryCountingSystem,
+  }) async {
+    preferences = preferences.copyWith(
+      appearance: appearance,
+      language: language,
+      distanceUnit: distanceUnit,
+      countryCountingSystem: countryCountingSystem,
+    );
+
+    return preferences;
+  }
+}
+
 void main() {
   late ThemeCubit themeCubit;
+  late FakeShellPreferencesRepository preferencesRepository;
   const user = AuthenticatedUser(
     id: 'user-1',
     username: 'goncalo',
@@ -364,7 +422,9 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 844),
     Future<void> Function()? onLogout,
+    UserPreferences? initialPreferences,
   }) async {
+    final themeOwner = Object();
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
 
@@ -377,6 +437,28 @@ void main() {
     await exploreCubit.load();
 
     addTearDown(exploreCubit.close);
+    final authCubit = AuthCubit(
+      sessionRepository: FakeShellSessionRepository(user),
+      tokenStorage: null,
+      isWeb: true,
+    );
+
+    addTearDown(authCubit.close);
+
+    await authCubit.acceptLogin(const LoginResult(user: user));
+
+    preferencesRepository = FakeShellPreferencesRepository();
+    if (initialPreferences != null) {
+      preferencesRepository.preferences = initialPreferences;
+    }
+
+    final preferencesCubit = PreferencesCubit(
+      repository: preferencesRepository,
+      authCubit: authCubit,
+    );
+
+    addTearDown(preferencesCubit.close);
+
     themeCubit = ThemeCubit(
       repository: ThemePreferenceRepository(
         preferences: SharedPreferencesAsync(),
@@ -411,27 +493,47 @@ void main() {
         ],
         child: MultiBlocProvider(
           providers: [
-            BlocProvider.value(value: themeCubit),
-            BlocProvider.value(value: exploreCubit),
+            BlocProvider<ThemeCubit>.value(value: themeCubit),
+            BlocProvider<ExploreCubit>.value(value: exploreCubit),
+            BlocProvider<AuthCubit>.value(value: authCubit),
+            BlocProvider<PreferencesCubit>.value(value: preferencesCubit),
           ],
-          child: BlocBuilder<ThemeCubit, ThemeMode>(
-            builder: (context, mode) {
-              return MaterialApp(
-                theme: AppTheme.light,
-                darkTheme: AppTheme.dark,
-                themeMode: mode,
-                home: AuthenticatedAppShell(
-                  user: user,
-                  onLogout: onLogout ?? () async {},
-                  mapPageBuilder: (_) =>
-                      const SizedBox(key: Key('testMapPage')),
-                ),
+          child: BlocListener<PreferencesCubit, PreferencesState>(
+            listenWhen: (previous, current) {
+              return current.preferences != null &&
+                  current.preferences!.appearance !=
+                      previous.preferences?.appearance;
+            },
+            listener: (context, state) {
+              final preferences = state.preferences;
+
+              if (preferences == null) return;
+
+              context.read<ThemeCubit>().applyAuthenticatedTheme(
+                owner: themeOwner,
+                mode: preferences.appearance.toThemeMode(),
               );
             },
+            child: BlocBuilder<ThemeCubit, ThemeMode>(
+              builder: (context, mode) {
+                return MaterialApp(
+                  theme: AppTheme.light,
+                  darkTheme: AppTheme.dark,
+                  themeMode: mode,
+                  home: AuthenticatedAppShell(
+                    user: user,
+                    onLogout: onLogout ?? () async {},
+                    mapPageBuilder: (_) =>
+                        const SizedBox(key: Key('testMapPage')),
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
     );
+    await preferencesCubit.loadPreferences();
 
     await tester.pumpAndSettle();
   }
@@ -787,13 +889,14 @@ void main() {
       await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
 
-      expect(themeCubit.state, ThemeMode.light);
-
-      final repository = ThemePreferenceRepository(
-        preferences: SharedPreferencesAsync(),
+      // The backend-confirmed preference is the source of truth.
+      expect(
+        preferencesRepository.preferences.appearance,
+        AppearancePreference.light,
       );
 
-      expect(await repository.load(), ThemeMode.light);
+      // The application theme follows the confirmed preference.
+      expect(themeCubit.state, ThemeMode.light);
     });
     testWidgets('Profile allows selecting System Mode', (tester) async {
       await pumpShell(tester);
@@ -804,13 +907,12 @@ void main() {
       await tester.tap(find.text('System'));
       await tester.pumpAndSettle();
 
-      expect(themeCubit.state, ThemeMode.system);
-
-      final repository = ThemePreferenceRepository(
-        preferences: SharedPreferencesAsync(),
+      expect(
+        preferencesRepository.preferences.appearance,
+        AppearancePreference.system,
       );
 
-      expect(await repository.load(), ThemeMode.system);
+      expect(themeCubit.state, ThemeMode.system);
     });
     testWidgets('Profile supports switching between all theme modes', (
       tester,
@@ -845,29 +947,28 @@ void main() {
 
       expect(await repository.load(), ThemeMode.dark);
     });
-    testWidgets('Theme preference survives a new ThemeCubit instance', (
-      tester,
-    ) async {
-      await pumpShell(tester);
-      await openProfile(tester);
-      await bringProfileControlIntoView(tester, find.text('Light'));
-      await tester.tap(find.text('Light'));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'Authenticated theme preference is restored from server preferences',
+      (tester) async {
+        final storedPreferences = UserPreferences.defaults.copyWith(
+          appearance: AppearancePreference.light,
+        );
 
-      expect(themeCubit.state, ThemeMode.light);
+        await pumpShell(tester, initialPreferences: storedPreferences);
 
-      final restoredCubit = ThemeCubit(
-        repository: ThemePreferenceRepository(
-          preferences: SharedPreferencesAsync(),
-        ),
-      );
+        // The preference loaded from the backend must be applied.
+        expect(
+          preferencesRepository.preferences.appearance,
+          AppearancePreference.light,
+        );
 
-      addTearDown(restoredCubit.close);
+        expect(themeCubit.state, ThemeMode.light);
 
-      await restoredCubit.initialize();
+        await openProfile(tester);
 
-      expect(restoredCubit.state, ThemeMode.light);
-    });
+        expect(find.text('Light'), findsOneWidget);
+      },
+    );
     testWidgets('Selecting Light Mode updates the application theme', (
       tester,
     ) async {
