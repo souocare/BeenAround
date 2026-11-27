@@ -673,4 +673,109 @@ void main() {
     expect(actionsRepository.activeCalls, 0);
     expect(actionsRepository.adminCalls, 0);
   });
+  testWidgets('cannot leave user details during pending mutation', (
+    tester,
+  ) async {
+    repository.onGet = () async => accountPage();
+
+    final pending = Completer<AdminUser>();
+
+    actionsRepository.onActive = (_, _) => pending.future;
+
+    await pumpApp(tester);
+    await openManagement(tester);
+    await openDetails(tester);
+
+    final cubit = detailsCubit(tester);
+
+    // Start a server mutation that will remain pending.
+    final mutation = cubit.setUserActive(false);
+
+    // The Cubit emits synchronously, but BlocSelector receives the
+    // state through a stream and schedules a widget rebuild.
+    await tester.pump();
+    await tester.pump();
+
+    expect(actionsRepository.activeCalls, 1);
+    expect(cubit.state.isSubmitting, isTrue);
+
+    // Verify that PopScope reflects the pending operation.
+    final detailsPopScopeFinder = find.descendant(
+      of: find.byType(UserDetailsPage),
+      matching: find.byType(PopScope),
+    );
+
+    expect(detailsPopScopeFinder, findsOneWidget);
+
+    final detailsPopScope = tester.widget<PopScope>(detailsPopScopeFinder);
+
+    expect(
+      detailsPopScope.canPop,
+      isFalse,
+      reason: 'User Details must block navigation while submitting.',
+    );
+
+    // Verify that Flutter registered the pop restriction
+    // on the actual User Details route.
+    final detailsContext = tester.element(find.byType(UserDetailsPage));
+
+    final detailsRoute = ModalRoute.of(detailsContext);
+
+    expect(detailsRoute, isNotNull);
+
+    expect(
+      detailsRoute!.popDisposition,
+      RoutePopDisposition.doNotPop,
+      reason: 'User Details route must reject normal pop requests.',
+    );
+
+    // Attempt system Back navigation while the operation is pending.
+    // Attempt navigation using the actual AppBar back button.
+    final handled = await Navigator.of(detailsContext).maybePop();
+
+    expect(handled, isTrue);
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UserDetailsPage), findsOneWidget);
+
+    // PopScope must keep the details route mounted.
+    expect(
+      find.byType(UserDetailsPage),
+      findsOneWidget,
+      reason: 'User Details must remain open during a pending mutation.',
+    );
+
+    expect(cubit.isClosed, isFalse);
+    expect(cubit.state.isSubmitting, isTrue);
+
+    // The backend now confirms the operation.
+    pending.complete(updatedAccount(isActive: false));
+
+    expect(await mutation, isTrue);
+
+    await tester.pumpAndSettle();
+
+    expect(cubit.state.isSubmitting, isFalse);
+
+    // User Details should still be open until the user navigates back.
+    expect(find.byType(UserDetailsPage), findsOneWidget);
+
+    // Normal Back navigation is now permitted.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UserDetailsPage), findsNothing);
+
+    expect(
+      find.text('User Management'),
+      findsOneWidget,
+      reason: 'Back navigation should return to User Management.',
+    );
+
+    // A confirmed account mutation must refresh the listing.
+    await waitForRequestCount(tester, repository, 2);
+
+    expect(repository.requestCount, 2);
+  });
 }

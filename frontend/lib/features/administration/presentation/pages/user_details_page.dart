@@ -20,87 +20,102 @@ class UserDetailsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('User Details')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: BlocBuilder<AdminUserActionsCubit, AdminUserActionsState>(
-              builder: (context, state) {
-                if (state.isAccessDenied) {
-                  return _AccessDeniedState(phase: state.phase);
-                }
+    return BlocSelector<AdminUserActionsCubit, AdminUserActionsState, bool>(
+      selector: (state) => state.isSubmitting,
+      builder: (context, isSubmitting) {
+        return PopScope(
+          canPop: !isSubmitting,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('User Details')),
+            body: SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child:
+                      BlocBuilder<AdminUserActionsCubit, AdminUserActionsState>(
+                        builder: (context, state) {
+                          if (state.isAccessDenied) {
+                            return _AccessDeniedState(phase: state.phase);
+                          }
 
-                final user = state.user;
+                          final user = state.user;
 
-                if (user == null) {
-                  return const _UnavailableState();
-                }
+                          if (user == null) {
+                            return const _UnavailableState();
+                          }
 
-                return ListView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 24,
-                  ),
-                  children: [
-                    _UserIdentity(user: user),
+                          return ListView(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 24,
+                            ),
+                            children: [
+                              _UserIdentity(user: user),
 
-                    const SizedBox(height: 32),
+                              const SizedBox(height: 32),
 
-                    const _SectionHeading(title: 'ACCOUNT INFORMATION'),
+                              const _SectionHeading(
+                                title: 'ACCOUNT INFORMATION',
+                              ),
 
-                    const SizedBox(height: 12),
+                              const SizedBox(height: 12),
 
-                    _AccountInformation(user: user),
+                              _AccountInformation(user: user),
 
-                    const SizedBox(height: 32),
+                              const SizedBox(height: 32),
 
-                    const _SectionHeading(title: 'ACCOUNT STATUS'),
+                              const _SectionHeading(title: 'ACCOUNT STATUS'),
 
-                    const SizedBox(height: 12),
+                              const SizedBox(height: 12),
 
-                    _AccountStatus(user: user),
+                              _AccountStatus(user: user),
 
-                    const SizedBox(height: 32),
+                              const SizedBox(height: 32),
 
-                    const _SectionHeading(title: 'ACCOUNT MANAGEMENT'),
+                              const _SectionHeading(
+                                title: 'ACCOUNT MANAGEMENT',
+                              ),
 
-                    const SizedBox(height: 12),
+                              const SizedBox(height: 12),
 
-                    _AccountManagement(user: user, state: state),
-                    const SizedBox(height: 32),
+                              _AccountManagement(user: user, state: state),
+                              const SizedBox(height: 32),
 
-                    const _SectionHeading(title: 'SECURITY'),
+                              const _SectionHeading(title: 'SECURITY'),
 
-                    const SizedBox(height: 12),
+                              const SizedBox(height: 12),
 
-                    UserSecurityActions(user: user, state: state),
+                              UserSecurityActions(user: user, state: state),
 
-                    if (state.isSubmitting) ...[
-                      const SizedBox(height: 24),
+                              if (state.isSubmitting) ...[
+                                const SizedBox(height: 24),
 
-                      const _OperationProgress(),
-                    ],
+                                const _OperationProgress(),
+                              ],
 
-                    if (state.phase == AdminUserActionsPhase.success) ...[
-                      const SizedBox(height: 24),
+                              if (state.phase ==
+                                  AdminUserActionsPhase.success) ...[
+                                const SizedBox(height: 24),
 
-                      _OperationFeedback(state: state),
-                    ],
+                                _OperationFeedback(state: state),
+                              ],
 
-                    if (state.phase == AdminUserActionsPhase.failure) ...[
-                      const SizedBox(height: 24),
+                              if (state.phase ==
+                                  AdminUserActionsPhase.failure) ...[
+                                const SizedBox(height: 24),
 
-                      _OperationFeedback(state: state),
-                    ],
-                  ],
-                );
-              },
+                                _OperationFeedback(state: state),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
