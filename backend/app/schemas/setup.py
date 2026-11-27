@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 from app.schemas.identity_fields import (
     normalize_display_name,
     normalize_email,
@@ -22,38 +23,20 @@ class SetupRequest(BaseModel):
 
     @field_validator("username", mode="before")
     @classmethod
-    def normalize_username(cls, value: object) -> object:
-        if isinstance(value, str):
-            return value.strip().lower()
-        return value
+    def validate_username(cls, value: object) -> object:
+        return normalize_username(value)
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-
-        normalized = value.strip().lower()
-
-        if not normalized:
-            return None
-
-        if "@" not in normalized:
-            raise ValueError("Invalid email address.")
-
-        local, domain = normalized.rsplit("@", 1)
-
-        if not local or not domain or "." not in domain:
-            raise ValueError("Invalid email address.")
-
-        return normalized
+    def validate_email(cls, value: str | None) -> str | None:
+        return normalize_email(value)
 
     @field_validator("display_name")
     @classmethod
-    def normalize_display_name(cls, value: str) -> str:
-        normalized = value.strip()
+    def validate_display_name(cls, value: str) -> str:
+        normalized = normalize_display_name(value)
 
-        if not normalized:
+        if normalized is None:
             raise ValueError("Display name cannot be empty.")
 
         return normalized
