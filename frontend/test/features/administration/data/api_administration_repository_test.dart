@@ -7,6 +7,7 @@ import 'package:beenaround/features/administration/data/api_administration_repos
 import 'package:beenaround/features/administration/domain/administration_failure.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beenaround/features/administration/domain/user_management_repository.dart';
 
 class FakeHttpAdapter implements HttpClientAdapter {
   FakeHttpAdapter(this.handler);
@@ -232,6 +233,195 @@ void main() {
         repository.getOverview(),
         throwsA(administrationFailure(AdministrationFailure.unexpected)),
       );
+    });
+    group('ApiAdministrationRepository - User Management', () {
+      const userJson = <String, dynamic>{
+        'id': '550e8400-e29b-41d4-a716-446655440000',
+        'username': 'johndoe',
+        'email': 'john@example.com',
+        'display_name': 'John Doe',
+        'is_active': true,
+        'is_admin': false,
+        'created_at': '2026-11-26T14:30:00Z',
+      };
+
+      test('GET parses a valid administrator users response', () async {
+        final client = createClient((options) {
+          expect(options.method, 'GET');
+          expect(options.uri.path, '/api/v1/admin/users');
+
+          expect(options.uri.queryParameters['limit'], '25');
+          expect(options.uri.queryParameters['offset'], '0');
+
+          return jsonResponse({
+            'items': [userJson],
+            'total': 1,
+            'limit': 25,
+            'offset': 0,
+          });
+        });
+
+        final UserManagementRepository repository = ApiAdministrationRepository(
+          apiClient: client,
+        );
+
+        final page = await repository.getUsers();
+
+        expect(page.total, 1);
+        expect(page.items, hasLength(1));
+        expect(page.items.first.username, 'johndoe');
+        expect(page.items.first.preferredName, 'John Doe');
+      });
+
+      test('GET sends search and pagination', () async {
+        final client = createClient((options) {
+          expect(options.uri.path, '/api/v1/admin/users');
+
+          expect(options.uri.queryParameters['search'], 'john');
+          expect(options.uri.queryParameters['limit'], '10');
+          expect(options.uri.queryParameters['offset'], '20');
+
+          return jsonResponse({
+            'items': [],
+            'total': 0,
+            'limit': 10,
+            'offset': 20,
+          });
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await repository.getUsers(search: '  john  ', limit: 10, offset: 20);
+      });
+
+      test('GET sends inactive and regular-user filters', () async {
+        final client = createClient((options) {
+          expect(options.uri.queryParameters['is_active'], 'false');
+          expect(options.uri.queryParameters['is_admin'], 'false');
+
+          return jsonResponse({
+            'items': [],
+            'total': 0,
+            'limit': 25,
+            'offset': 0,
+          });
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await repository.getUsers(isActive: false, isAdmin: false);
+      });
+
+      test('GET omits optional filters when not selected', () async {
+        final client = createClient((options) {
+          expect(options.uri.queryParameters.containsKey('search'), isFalse);
+          expect(options.uri.queryParameters.containsKey('is_active'), isFalse);
+          expect(options.uri.queryParameters.containsKey('is_admin'), isFalse);
+
+          return jsonResponse({
+            'items': [],
+            'total': 0,
+            'limit': 25,
+            'offset': 0,
+          });
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await repository.getUsers(search: '   ');
+      });
+
+      test('GET maps 401 to unauthorized', () async {
+        final client = createClient((options) {
+          return jsonResponse({
+            'detail': 'Authentication required.',
+          }, statusCode: 401);
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await expectLater(
+          repository.getUsers(),
+          throwsA(administrationFailure(AdministrationFailure.unauthorized)),
+        );
+      });
+
+      test('GET maps 403 to forbidden', () async {
+        final client = createClient((options) {
+          return jsonResponse({
+            'detail': 'Administrator access required.',
+          }, statusCode: 403);
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await expectLater(
+          repository.getUsers(),
+          throwsA(administrationFailure(AdministrationFailure.forbidden)),
+        );
+      });
+
+      test('GET maps connection errors to unavailable', () async {
+        final client = createClient((options) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+            message: 'Connection failed.',
+          );
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await expectLater(
+          repository.getUsers(),
+          throwsA(administrationFailure(AdministrationFailure.unavailable)),
+        );
+      });
+
+      test('GET rejects malformed response', () async {
+        final client = createClient((options) {
+          return jsonResponse({
+            'items': 'invalid',
+            'total': 1,
+            'limit': 25,
+            'offset': 0,
+          });
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await expectLater(
+          repository.getUsers(),
+          throwsA(administrationFailure(AdministrationFailure.unexpected)),
+        );
+      });
+
+      test('GET rejects null response', () async {
+        final client = createClient((options) {
+          return jsonResponse(null);
+        });
+
+        final repository = ApiAdministrationRepository(apiClient: client);
+
+        await expectLater(
+          repository.getUsers(),
+          throwsA(administrationFailure(AdministrationFailure.unexpected)),
+        );
+      });
+
+      test('GET rejects invalid pagination parameters', () async {
+        final repository = ApiAdministrationRepository(
+          apiClient: createClient((_) {
+            fail('Invalid pagination must not reach the network.');
+          }),
+        );
+
+        await expectLater(repository.getUsers(limit: 0), throwsArgumentError);
+
+        await expectLater(repository.getUsers(limit: 101), throwsArgumentError);
+
+        await expectLater(repository.getUsers(offset: -1), throwsArgumentError);
+      });
     });
   });
 }
