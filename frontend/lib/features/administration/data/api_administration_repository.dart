@@ -1,3 +1,6 @@
+import 'package:beenaround/features/administration/domain/admin_user.dart';
+import 'package:beenaround/features/administration/domain/admin_user_create_request.dart';
+import 'package:beenaround/features/administration/domain/admin_user_creation_failure.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -65,6 +68,55 @@ class ApiAdministrationRepository
 
       default:
         return const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  @override
+  Future<AdminUser> createUser(AdminUserCreateRequest request) async {
+    try {
+      final response = await apiClient.dio.post<Map<String, dynamic>>(
+        _usersEndpoint,
+        data: request.toJson(),
+      );
+
+      if (response.statusCode != 201) {
+        throw const FormatException(
+          'Unexpected administrative account creation status.',
+        );
+      }
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing administrative account creation response.',
+        );
+      }
+
+      return AdminUser.fromJson(data);
+    } on DioException catch (error) {
+      switch (error.response?.statusCode) {
+        case 409:
+          throw const AdminUserCreationException(
+            AdminUserCreationFailure.conflict,
+          );
+
+        case 422:
+          throw const AdminUserCreationException(
+            AdminUserCreationFailure.validation,
+          );
+
+        default:
+          throw _mapError(error);
+      }
+    } on AdministrationException {
+      rethrow;
+    } on AdminUserCreationException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
     }
   }
 
