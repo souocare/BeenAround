@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:beenaround/features/administration/application/user_management_cubit.dart';
 import 'package:beenaround/features/administration/application/user_management_state.dart';
 import 'package:beenaround/features/administration/domain/admin_user.dart';
+import 'package:beenaround/features/administration/domain/admin_user_create_request.dart';
 import 'package:beenaround/features/administration/domain/admin_users_page.dart';
 import 'package:beenaround/features/administration/domain/administration_failure.dart';
 import 'package:beenaround/features/administration/domain/user_management_repository.dart';
@@ -138,6 +139,13 @@ class FakeUserManagementRepository implements UserManagementRepository {
     }
 
     return handler(request);
+  }
+
+  @override
+  Future<AdminUser> createUser(AdminUserCreateRequest request) {
+    throw UnimplementedError(
+      'Account creation is not supported by this test fake.',
+    );
   }
 }
 
