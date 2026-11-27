@@ -12,6 +12,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.security import hash_password, verify_password
 from app.core.session_credentials import generate_session_credential
@@ -30,6 +32,7 @@ from app.services.password_change import (
     InvalidPasswordChangeSessionError,
     change_password,
 )
+
 
 
 OLD_PASSWORD = "original-password-123"

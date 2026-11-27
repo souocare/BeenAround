@@ -6,6 +6,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
 from uuid import UUID
+import pytest
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.auth_session import AuthSession
 
 import pytest
 from sqlalchemy.engine import Engine
@@ -173,3 +181,58 @@ def test_revoked_acting_session_cannot_manage_other_sessions(
 
         # The stale request must not have revoked this session.
         assert other.revoked_at is None
+
+def test_session_revocation_failure_rolls_back(
+    database_engine: Engine,
+    session_ids: tuple[UUID, UUID, UUID],
+) -> None:
+    """A database failure must not leave a partial session revocation."""
+
+    user_id, acting_session_id, other_session_id = session_ids
+
+    with database_engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TRIGGER reject_session_management_revocation
+                BEFORE UPDATE OF revoked_at ON auth_sessions
+                WHEN NEW.revoked_at IS NOT NULL
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'Session revocation rejected by test'
+                    );
+                END
+                """
+            )
+        )
+
+    try:
+        with Session(database_engine) as session:
+            service = make_service(session)
+
+            with pytest.raises(IntegrityError):
+                service.revoke_other_session(
+                    user_id=user_id,
+                    current_session_id=acting_session_id,
+                    target_session_id=other_session_id,
+                )
+
+        with Session(database_engine) as session:
+            acting = session.get(AuthSession, acting_session_id)
+            other = session.get(AuthSession, other_session_id)
+
+            assert acting is not None
+            assert other is not None
+
+            assert acting.revoked_at is None
+            assert other.revoked_at is None
+
+    finally:
+        with database_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "DROP TRIGGER IF EXISTS "
+                    "reject_session_management_revocation"
+                )
+            )
