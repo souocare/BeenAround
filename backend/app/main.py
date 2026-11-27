@@ -1,17 +1,20 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from time import monotonic
 
 from fastapi import FastAPI
 
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
+from app.core.version import get_application_version
 from app.middleware.csrf import CSRFMiddleware
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.started_at = datetime.now(UTC)
+    app.state.started_monotonic = monotonic()
     yield
 
 
@@ -21,10 +24,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=f"{settings.app_name} API",
         description="Self-hosted travel history API.",
-        version="0.1.0",
+        version=get_application_version(),
         debug=settings.debug,
         lifespan=lifespan,
     )
+
+    app.state.settings = settings
 
     app.add_middleware(
         CSRFMiddleware,
