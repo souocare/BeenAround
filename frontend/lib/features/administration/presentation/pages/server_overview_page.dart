@@ -70,7 +70,8 @@ class ServerOverviewPage extends StatelessWidget {
                                 const SizedBox(height: 16),
 
                                 Text(
-                                  '${overview.usersCount}',
+                                  overview.users?.registeredCount.toString() ??
+                                      'Unavailable',
                                   style: theme.textTheme.headlineLarge
                                       ?.copyWith(fontWeight: FontWeight.w700),
                                 ),

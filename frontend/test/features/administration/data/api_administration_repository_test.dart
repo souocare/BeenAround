@@ -4,13 +4,16 @@ import 'dart:typed_data';
 import 'package:beenaround/core/config/server_config.dart';
 import 'package:beenaround/core/network/api_client.dart';
 import 'package:beenaround/features/administration/data/api_administration_repository.dart';
-import 'package:beenaround/features/administration/domain/administration_failure.dart';
-import 'package:dio/dio.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:beenaround/features/administration/domain/user_management_repository.dart';
+import 'package:beenaround/features/administration/domain/admin_overview.dart';
+import 'package:beenaround/features/administration/domain/admin_user_action_failure.dart';
 import 'package:beenaround/features/administration/domain/admin_user_create_request.dart';
 import 'package:beenaround/features/administration/domain/admin_user_creation_failure.dart';
-import 'package:beenaround/features/administration/domain/admin_user_action_failure.dart';
+import 'package:beenaround/features/administration/domain/administration_failure.dart';
+import 'package:beenaround/features/administration/domain/user_management_repository.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../fixtures/admin_overview_fixture.dart';
 
 class FakeHttpAdapter implements HttpClientAdapter {
   FakeHttpAdapter(this.handler);
@@ -63,36 +66,162 @@ void main() {
     test('GET parses a valid administrator overview', () async {
       final client = createClient((options) {
         expect(options.method, 'GET');
-
         expect(options.uri.path, '/api/v1/admin/overview');
-
         expect(options.uri.query, isEmpty);
 
-        return jsonResponse({'users_count': 5});
+        return jsonResponse(adminOverviewJson(registeredCount: 5));
       });
 
       final repository = ApiAdministrationRepository(apiClient: client);
 
       final overview = await repository.getOverview();
 
-      expect(overview.usersCount, 5);
+      expect(overview.generatedAt.isUtc, isTrue);
+
+      expect(overview.application.name, 'BeenAround');
+      expect(overview.application.version, '0.1.0');
+      expect(overview.application.environment, 'development');
+      expect(overview.application.uptimeSeconds, 321);
+      expect(overview.application.startedAt?.isUtc, isTrue);
+
+      expect(overview.health.api, AdminApiHealth.operational);
+      expect(overview.health.database, AdminDatabaseHealth.operational);
+
+      expect(overview.database.engine, 'sqlite');
+      expect(overview.database.sizeBytes, 51650560);
+      expect(
+        overview.database.migrations.status,
+        AdminMigrationStatus.upToDate,
+      );
+      expect(overview.database.migrations.currentRevisions, ['b708dc362b9d']);
+      expect(overview.database.migrations.expectedRevisions, ['b708dc362b9d']);
+
+      expect(overview.users?.registeredCount, 5);
+      expect(overview.users?.activeCount, 5);
+      expect(overview.users?.inactiveCount, 0);
+      expect(overview.users?.adminCount, 1);
+      expect(overview.users?.activeAdminCount, 1);
+
+      expect(overview.sessions?.activeCount, 3);
+
+      expect(overview.travelRecords?.countryVisitsCount, 8);
+      expect(overview.travelRecords?.cityVisitsCount, 2);
+      expect(overview.travelRecords?.flightsCount, 2);
+      expect(overview.travelRecords?.tripsCount, 1);
     });
 
     test('GET accepts zero registered users', () async {
       final client = createClient((options) {
-        return jsonResponse({'users_count': 0});
+        return jsonResponse(adminOverviewJson(registeredCount: 0));
       });
 
       final repository = ApiAdministrationRepository(apiClient: client);
 
       final overview = await repository.getOverview();
 
-      expect(overview.usersCount, 0);
+      expect(overview.users?.registeredCount, 0);
     });
+
+    test('GET accepts partial overview when database is unavailable', () async {
+      final payload = adminOverviewJson();
+
+      final health = payload['health'] as Map<String, dynamic>;
+      health['database'] = 'unavailable';
+
+      final database = payload['database'] as Map<String, dynamic>;
+      database['size_bytes'] = null;
+      database['migrations'] = <String, dynamic>{
+        'status': 'unknown',
+        'current_revisions': null,
+        'expected_revisions': null,
+      };
+
+      payload['users'] = null;
+      payload['sessions'] = null;
+      payload['travel_records'] = null;
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
+
+      final overview = await repository.getOverview();
+
+      expect(overview.application.name, 'BeenAround');
+      expect(overview.health.api, AdminApiHealth.operational);
+      expect(overview.health.database, AdminDatabaseHealth.unavailable);
+      expect(overview.database.engine, 'sqlite');
+      expect(overview.database.sizeBytes, isNull);
+      expect(overview.database.migrations.status, AdminMigrationStatus.unknown);
+      expect(overview.database.migrations.currentRevisions, isNull);
+      expect(overview.database.migrations.expectedRevisions, isNull);
+
+      expect(overview.users, isNull);
+      expect(overview.sessions, isNull);
+      expect(overview.travelRecords, isNull);
+    });
+
+    test('GET accepts unavailable runtime and database size', () async {
+      final payload = adminOverviewJson();
+
+      final application = payload['application'] as Map<String, dynamic>;
+      application['started_at'] = null;
+      application['uptime_seconds'] = null;
+
+      final database = payload['database'] as Map<String, dynamic>;
+      database['size_bytes'] = null;
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
+
+      final overview = await repository.getOverview();
+
+      expect(overview.application.startedAt, isNull);
+      expect(overview.application.uptimeSeconds, isNull);
+      expect(overview.database.sizeBytes, isNull);
+      expect(overview.health.database, AdminDatabaseHealth.operational);
+      expect(overview.users?.registeredCount, 1);
+    });
+
+    test(
+      'GET accepts unknown migrations without losing aggregate data',
+      () async {
+        final payload = adminOverviewJson();
+
+        final database = payload['database'] as Map<String, dynamic>;
+
+        database['migrations'] = <String, dynamic>{
+          'status': 'unknown',
+          'current_revisions': ['b708dc362b9d'],
+          'expected_revisions': null,
+        };
+
+        final repository = ApiAdministrationRepository(
+          apiClient: createClient((_) => jsonResponse(payload)),
+        );
+
+        final overview = await repository.getOverview();
+
+        expect(overview.health.database, AdminDatabaseHealth.operational);
+        expect(
+          overview.database.migrations.status,
+          AdminMigrationStatus.unknown,
+        );
+        expect(overview.database.migrations.currentRevisions, ['b708dc362b9d']);
+        expect(overview.database.migrations.expectedRevisions, isNull);
+        expect(overview.users?.registeredCount, 1);
+        expect(overview.sessions?.activeCount, 3);
+        expect(overview.travelRecords?.countryVisitsCount, 8);
+      },
+    );
 
     test('negative user count maps to unexpected', () async {
       final client = createClient((options) {
-        return jsonResponse({'users_count': -1});
+        final payload = adminOverviewJson();
+
+        (payload['users'] as Map<String, dynamic>)['registered_count'] = -1;
+
+        return jsonResponse(payload);
       });
 
       final repository = ApiAdministrationRepository(apiClient: client);
@@ -104,11 +233,14 @@ void main() {
     });
 
     test('non-integer user count maps to unexpected', () async {
-      final client = createClient((options) {
-        return jsonResponse({'users_count': 'five'});
-      });
+      final payload = adminOverviewJson();
 
-      final repository = ApiAdministrationRepository(apiClient: client);
+      final users = payload['users'] as Map<String, dynamic>;
+      users['registered_count'] = 'five';
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
 
       await expectLater(
         repository.getOverview(),
@@ -117,11 +249,58 @@ void main() {
     });
 
     test('missing user count maps to unexpected', () async {
-      final client = createClient((options) {
-        return jsonResponse({'status': 'healthy'});
-      });
+      final payload = adminOverviewJson();
 
-      final repository = ApiAdministrationRepository(apiClient: client);
+      final users = payload['users'] as Map<String, dynamic>;
+      users.remove('registered_count');
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
+
+      await expectLater(
+        repository.getOverview(),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('missing nullable section maps to unexpected', () async {
+      final payload = adminOverviewJson();
+
+      payload.remove('users');
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
+
+      await expectLater(
+        repository.getOverview(),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('invalid database health status maps to unexpected', () async {
+      final payload = adminOverviewJson();
+
+      final health = payload['health'] as Map<String, dynamic>;
+      health['database'] = 'invalid';
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) => jsonResponse(payload)),
+      );
+
+      await expectLater(
+        repository.getOverview(),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('legacy overview response maps to unexpected', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) {
+          return jsonResponse({'users_count': 5});
+        }),
+      );
 
       await expectLater(
         repository.getOverview(),

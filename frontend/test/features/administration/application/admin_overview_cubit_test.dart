@@ -12,6 +12,8 @@ import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/auth/domain/mobile_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../fixtures/admin_overview_fixture.dart';
+
 const adminUser = AuthenticatedUser(
   id: 'admin-1',
   username: 'admin',
@@ -96,30 +98,65 @@ void main() {
 
   test('starts without administrative data', () {
     expect(cubit.state.phase, AdminOverviewPhase.initial);
-
     expect(cubit.state.overview, isNull);
-
     expect(cubit.state.failure, isNull);
-
     expect(cubit.state.isReady, isFalse);
   });
 
   test('administrator loads overview successfully', () async {
-    repository.onGet = () async {
-      return const AdminOverview(usersCount: 5);
-    };
+    final overview = createAdminOverview(registeredCount: 5);
+
+    repository.onGet = () async => overview;
 
     await cubit.loadOverview();
 
     expect(repository.getCalls, 1);
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.isReady, isTrue);
+    expect(cubit.state.overview, same(overview));
+    expect(cubit.state.overview?.users?.registeredCount, 5);
+    expect(cubit.state.failure, isNull);
+  });
+
+  test('accepts partial overview when database is unavailable', () async {
+    final complete = createAdminOverview();
+
+    final partial = AdminOverview(
+      generatedAt: complete.generatedAt,
+      application: complete.application,
+      health: const AdminHealthOverview(
+        api: AdminApiHealth.operational,
+        database: AdminDatabaseHealth.unavailable,
+      ),
+      database: AdminDatabaseOverview(
+        engine: 'sqlite',
+        sizeBytes: null,
+        migrations: AdminMigrationOverview(
+          status: AdminMigrationStatus.unknown,
+          currentRevisions: null,
+          expectedRevisions: null,
+        ),
+      ),
+      users: null,
+      sessions: null,
+      travelRecords: null,
+    );
+
+    repository.onGet = () async => partial;
+
+    await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
     expect(cubit.state.isReady, isTrue);
-
-    expect(cubit.state.overview?.usersCount, 5);
-
+    expect(cubit.state.overview, same(partial));
     expect(cubit.state.failure, isNull);
+    expect(cubit.state.overview?.users, isNull);
+    expect(cubit.state.overview?.sessions, isNull);
+    expect(cubit.state.overview?.travelRecords, isNull);
+    expect(
+      cubit.state.overview?.health.database,
+      AdminDatabaseHealth.unavailable,
+    );
   });
 
   test('loading state does not expose administrative data', () async {
@@ -130,18 +167,15 @@ void main() {
     final loading = cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.loading);
-
     expect(cubit.state.overview, isNull);
-
     expect(cubit.state.isLoading, isTrue);
 
-    pending.complete(const AdminOverview(usersCount: 3));
+    pending.complete(createAdminOverview(registeredCount: 3));
 
     await loading;
 
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
-    expect(cubit.state.overview?.usersCount, 3);
+    expect(cubit.state.overview?.users?.registeredCount, 3);
   });
 
   test('regular user cannot request administrative data', () async {
@@ -150,15 +184,13 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     repository.onGet = () async {
-      return const AdminOverview(usersCount: 5);
+      return createAdminOverview(registeredCount: 5);
     };
 
     await cubit.loadOverview();
 
     expect(repository.getCalls, 0);
-
     expect(cubit.state.overview, isNull);
-
     expect(cubit.state.phase, AdminOverviewPhase.initial);
   });
 
@@ -168,22 +200,18 @@ void main() {
     repository.onGet = () => pending.future;
 
     final firstRequest = cubit.loadOverview();
-
     final secondRequest = cubit.loadOverview();
 
     expect(repository.getCalls, 1);
-
     expect(cubit.state.phase, AdminOverviewPhase.loading);
 
-    pending.complete(const AdminOverview(usersCount: 2));
+    pending.complete(createAdminOverview(registeredCount: 2));
 
     await Future.wait([firstRequest, secondRequest]);
 
     expect(repository.getCalls, 1);
-
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
-    expect(cubit.state.overview?.usersCount, 2);
+    expect(cubit.state.overview?.users?.registeredCount, 2);
   });
 
   test('unavailable failure clears administrative data', () async {
@@ -194,9 +222,7 @@ void main() {
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.failure);
-
     expect(cubit.state.failure, AdministrationFailure.unavailable);
-
     expect(cubit.state.overview, isNull);
   });
 
@@ -208,9 +234,7 @@ void main() {
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.failure);
-
     expect(cubit.state.failure, AdministrationFailure.unexpected);
-
     expect(cubit.state.overview, isNull);
   });
 
@@ -224,7 +248,7 @@ void main() {
         throw const AdministrationException(AdministrationFailure.unavailable);
       }
 
-      return const AdminOverview(usersCount: 4);
+      return createAdminOverview(registeredCount: 4);
     };
 
     await cubit.loadOverview();
@@ -234,10 +258,8 @@ void main() {
     await cubit.loadOverview();
 
     expect(repository.getCalls, 2);
-
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
-    expect(cubit.state.overview?.usersCount, 4);
+    expect(cubit.state.overview?.users?.registeredCount, 4);
   });
 
   test('401 clears data and enters unauthorized state', () async {
@@ -248,11 +270,8 @@ void main() {
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.unauthorized);
-
     expect(cubit.state.isAccessDenied, isTrue);
-
     expect(cubit.state.overview, isNull);
-
     expect(cubit.state.failure, AdministrationFailure.unauthorized);
   });
 
@@ -264,11 +283,8 @@ void main() {
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.forbidden);
-
     expect(cubit.state.isAccessDenied, isTrue);
-
     expect(cubit.state.overview, isNull);
-
     expect(cubit.state.failure, AdministrationFailure.forbidden);
   });
 
@@ -280,13 +296,11 @@ void main() {
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.forbidden);
-
     expect(repository.getCalls, 1);
 
     await cubit.loadOverview();
 
     expect(repository.getCalls, 1);
-
     expect(cubit.state.phase, AdminOverviewPhase.forbidden);
   });
 
@@ -306,12 +320,12 @@ void main() {
 
   test('refresh removes previously loaded data immediately', () async {
     repository.onGet = () async {
-      return const AdminOverview(usersCount: 5);
+      return createAdminOverview(registeredCount: 5);
     };
 
     await cubit.loadOverview();
 
-    expect(cubit.state.overview?.usersCount, 5);
+    expect(cubit.state.overview?.users?.registeredCount, 5);
 
     final pending = Completer<AdminOverview>();
 
@@ -324,13 +338,12 @@ void main() {
     // Previously confirmed information must not remain in state.
     expect(cubit.state.overview, isNull);
 
-    pending.complete(const AdminOverview(usersCount: 6));
+    pending.complete(createAdminOverview(registeredCount: 6));
 
     await refresh;
 
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
-    expect(cubit.state.overview?.usersCount, 6);
+    expect(cubit.state.overview?.users?.registeredCount, 6);
   });
 
   test(
@@ -350,15 +363,13 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(cubit.state.phase, AdminOverviewPhase.initial);
-
       expect(cubit.state.overview, isNull);
 
-      pending.complete(const AdminOverview(usersCount: 10));
+      pending.complete(createAdminOverview(registeredCount: 10));
 
       await loading;
 
       expect(cubit.state.phase, AdminOverviewPhase.initial);
-
       expect(cubit.state.overview, isNull);
     },
   );
@@ -374,12 +385,11 @@ void main() {
 
     await Future<void>.delayed(Duration.zero);
 
-    pending.complete(const AdminOverview(usersCount: 10));
+    pending.complete(createAdminOverview(registeredCount: 10));
 
     await loading;
 
     expect(cubit.state.phase, AdminOverviewPhase.initial);
-
     expect(cubit.state.overview, isNull);
   });
 
@@ -398,12 +408,11 @@ void main() {
 
     await Future<void>.delayed(Duration.zero);
 
-    pending.complete(const AdminOverview(usersCount: 10));
+    pending.complete(createAdminOverview(registeredCount: 10));
 
     await loading;
 
     expect(cubit.state.phase, AdminOverviewPhase.initial);
-
     expect(cubit.state.overview, isNull);
   });
 
@@ -419,23 +428,21 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     repository.onGet = () async {
-      return const AdminOverview(usersCount: 7);
+      return createAdminOverview(registeredCount: 7);
     };
 
     await cubit.loadOverview();
 
     expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview?.users?.registeredCount, 7);
 
-    expect(cubit.state.overview?.usersCount, 7);
-
-    oldRequest.complete(const AdminOverview(usersCount: 100));
+    oldRequest.complete(createAdminOverview(registeredCount: 100));
 
     await pendingRequest;
 
     // The old response must not overwrite the new session's data.
     expect(cubit.state.phase, AdminOverviewPhase.ready);
-
-    expect(cubit.state.overview?.usersCount, 7);
+    expect(cubit.state.overview?.users?.registeredCount, 7);
   });
 
   test('closed Cubit ignores pending response', () async {
@@ -447,7 +454,7 @@ void main() {
 
     await cubit.close();
 
-    pending.complete(const AdminOverview(usersCount: 5));
+    pending.complete(createAdminOverview(registeredCount: 5));
 
     await loading;
 
@@ -467,12 +474,11 @@ void main() {
 
     expect(cubit.state.phase, AdminOverviewPhase.initial);
 
-    pending.complete(const AdminOverview(usersCount: 5));
+    pending.complete(createAdminOverview(registeredCount: 5));
 
     await loading;
 
     expect(cubit.state.phase, AdminOverviewPhase.initial);
-
     expect(cubit.state.overview, isNull);
   });
 }

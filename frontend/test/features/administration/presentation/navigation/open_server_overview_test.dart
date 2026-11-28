@@ -15,6 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../fixtures/admin_overview_fixture.dart';
+
 const adminUser = AuthenticatedUser(
   id: 'admin-1',
   username: 'admin',
@@ -45,7 +47,8 @@ class FakeAdministrationRepository implements AdministrationRepository {
   Future<AdminOverview> getOverview() {
     getCalls++;
 
-    return onGet?.call() ?? Future.value(const AdminOverview(usersCount: 5));
+    return onGet?.call() ??
+        Future.value(createAdminOverview(registeredCount: 5));
   }
 }
 
@@ -129,9 +132,7 @@ void main() {
     await openPage(tester);
 
     expect(find.text('Registered Users'), findsOneWidget);
-
     expect(find.text('5'), findsOneWidget);
-
     expect(repository.getCalls, 1);
   });
 
@@ -162,18 +163,53 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(ServerOverviewPage), findsOneWidget);
-
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-
     expect(find.text('Registered Users'), findsNothing);
 
-    pending.complete(const AdminOverview(usersCount: 8));
+    pending.complete(createAdminOverview(registeredCount: 8));
 
     await tester.pumpAndSettle();
 
     expect(find.text('Registered Users'), findsOneWidget);
-
     expect(find.text('8'), findsOneWidget);
+  });
+
+  testWidgets('shows unavailable instead of zero for missing user counts', (
+    tester,
+  ) async {
+    final complete = createAdminOverview();
+
+    repository.onGet = () async {
+      return AdminOverview(
+        generatedAt: complete.generatedAt,
+        application: complete.application,
+        health: const AdminHealthOverview(
+          api: AdminApiHealth.operational,
+          database: AdminDatabaseHealth.unavailable,
+        ),
+        database: AdminDatabaseOverview(
+          engine: 'sqlite',
+          sizeBytes: null,
+          migrations: AdminMigrationOverview(
+            status: AdminMigrationStatus.unknown,
+            currentRevisions: null,
+            expectedRevisions: null,
+          ),
+        ),
+        users: null,
+        sessions: null,
+        travelRecords: null,
+      );
+    };
+
+    await pumpNavigationHost(tester);
+
+    await openPage(tester);
+
+    expect(find.text('Registered Users'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
   });
 
   testWidgets('shows failure and allows retry', (tester) async {
@@ -186,7 +222,7 @@ void main() {
         throw const AdministrationException(AdministrationFailure.unavailable);
       }
 
-      return const AdminOverview(usersCount: 7);
+      return createAdminOverview(registeredCount: 7);
     };
 
     await pumpNavigationHost(tester);
@@ -205,9 +241,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Registered Users'), findsOneWidget);
-
     expect(find.text('7'), findsOneWidget);
-
     expect(repository.getCalls, 2);
   });
 
@@ -223,11 +257,8 @@ void main() {
     await openPage(tester);
 
     expect(find.textContaining('no longer have permission'), findsOneWidget);
-
     expect(find.text('Registered Users'), findsNothing);
-
     expect(find.text('Retry'), findsNothing);
-
     expect(authCubit.state.isAuthenticated, isTrue);
   });
 
@@ -241,9 +272,7 @@ void main() {
     await openPage(tester);
 
     expect(find.textContaining('no longer authorized'), findsOneWidget);
-
     expect(find.text('Registered Users'), findsNothing);
-
     expect(find.text('Retry'), findsNothing);
   });
 
@@ -265,9 +294,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-
     expect(find.text('Open Server Overview'), findsOneWidget);
-
     expect(overviewCubit.isClosed, isTrue);
   });
 
@@ -283,9 +310,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-
     expect(find.text('Registered Users'), findsNothing);
-
     expect(find.text('Open Server Overview'), findsOneWidget);
   });
 
@@ -339,7 +364,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-
     expect(repository.getCalls, 0);
   });
 
@@ -361,7 +385,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-
     expect(repository.getCalls, 0);
   });
 
@@ -380,7 +403,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(ServerOverviewPage), findsOneWidget);
-
     expect(repository.getCalls, 1);
 
     await authCubit.acceptLogin(const LoginResult(user: regularUser));
@@ -389,12 +411,11 @@ void main() {
 
     expect(find.byType(ServerOverviewPage), findsNothing);
 
-    pending.complete(const AdminOverview(usersCount: 100));
+    pending.complete(createAdminOverview(registeredCount: 100));
 
     await tester.pump();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-
     expect(find.text('100'), findsNothing);
   });
 
@@ -422,7 +443,7 @@ void main() {
 
     expect(find.byType(ServerOverviewPage), findsNothing);
 
-    pending.complete(const AdminOverview(usersCount: 100));
+    pending.complete(createAdminOverview(registeredCount: 100));
 
     await tester.pump();
 
