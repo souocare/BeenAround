@@ -32,9 +32,11 @@ from app.schemas.admin import (
     AdminUserPasswordResetRequest,
 )
 from app.services.auth_sessions import AuthSessionService
-from app.services.user_administration import (
+from app.services.admin_authorization import (
     InvalidActingAdministratorError,
     InvalidActingAdministratorSessionError,
+)
+from app.services.user_administration import (
     LastActiveAdministratorError,
     create_admin_user,
     reset_admin_user_password,

@@ -43,14 +43,16 @@ from app.services.user_administration import (
     AdminSelfSessionRevocationError,
     AdminUserAlreadyExistsError,
     AdminUserNotFoundError,
-    InvalidActingAdministratorError,
-    InvalidActingAdministratorSessionError,
     LastActiveAdministratorError,
     create_admin_user,
     reset_admin_user_password,
     revoke_admin_user_sessions,
     set_admin_user_active,
     set_admin_user_privileges,
+)
+from app.services.admin_authorization import (
+    InvalidActingAdministratorError,
+    InvalidActingAdministratorSessionError,
 )
 
 router = APIRouter(
