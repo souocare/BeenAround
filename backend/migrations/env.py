@@ -3,28 +3,10 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.core.config import get_settings
+from app.db import model_registry  # noqa: F401
 from app.db.base import Base
 from app.db.session import create_database_engine
 from migrations.schema_filters import include_schema_object_name
-from app.models import (
-    auth_session,  # noqa: F401
-    airline,  # noqa: F401
-    airport,  # noqa: F401
-    city,  # noqa: F401
-    city_visit,  # noqa: F401
-    country,  # noqa: F401
-    country_visit,  # noqa: F401
-    flight,  # noqa: F401
-    residence,  # noqa: F401
-    trip,  # noqa: F401
-    trip_city_visit,  # noqa: F401
-    trip_country_visit,  # noqa: F401
-    trip_flight,  # noqa: F401
-    user,  # noqa: F401
-    wishlist_entry,  # noqa: F401
-    user_preferences,  # noqa: F401
-    user_continent_override,  # noqa: F401
-)
 
 config = context.config
 
