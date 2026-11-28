@@ -34,10 +34,6 @@ def get_user_by_login(
     )
 
 
-def count_users(session: Session) -> int:
-    """Return the total number of registered accounts."""
-
-    return session.scalar(select(func.count(User.id))) or 0
 
 
 def list_users(

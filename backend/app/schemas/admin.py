@@ -1,11 +1,21 @@
 """API schemas for administrative endpoints."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from pydantic import SecretStr, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    field_validator,
+)
 
+from app.db.diagnostics import DatabaseHealth
+from app.db.migration_diagnostics import MigrationStatus
 from app.schemas.identity_fields import (
     normalize_display_name,
     normalize_email,
@@ -13,10 +23,78 @@ from app.schemas.identity_fields import (
 )
 
 
-class AdminOverviewResponse(BaseModel):
-    """Minimal information about the BeenAround installation."""
+class AdminApplicationOverviewResponse(BaseModel):
+    """Application identity and process runtime information."""
 
-    users_count: int = Field(ge=0)
+    name: str
+    version: str
+    environment: str
+    started_at: AwareDatetime | None
+    uptime_seconds: int | None = Field(ge=0)
+
+
+class AdminHealthOverviewResponse(BaseModel):
+    """Application and database connectivity status."""
+
+    api: Literal["operational"]
+    database: DatabaseHealth
+
+
+class AdminMigrationOverviewResponse(BaseModel):
+    """Compatibility between installed and available database revisions."""
+
+    status: MigrationStatus
+    current_revisions: list[str] | None
+    expected_revisions: list[str] | None
+
+
+class AdminDatabaseOverviewResponse(BaseModel):
+    """Non-sensitive database storage and migration information."""
+
+    engine: str
+    size_bytes: int | None = Field(ge=0)
+    migrations: AdminMigrationOverviewResponse
+
+
+class AdminUsersOverviewResponse(BaseModel):
+    """Instance-wide account counts."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    registered_count: int = Field(ge=0)
+    active_count: int = Field(ge=0)
+    inactive_count: int = Field(ge=0)
+    admin_count: int = Field(ge=0)
+    active_admin_count: int = Field(ge=0)
+
+
+class AdminSessionsOverviewResponse(BaseModel):
+    """Instance-wide authentication session counts."""
+
+    active_count: int = Field(ge=0)
+
+
+class AdminTravelRecordsOverviewResponse(BaseModel):
+    """Instance-wide counts of independently stored travel records."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    country_visits_count: int = Field(ge=0)
+    city_visits_count: int = Field(ge=0)
+    flights_count: int = Field(ge=0)
+    trips_count: int = Field(ge=0)
+
+
+class AdminOverviewResponse(BaseModel):
+    """Privacy-conscious overview of the BeenAround installation."""
+
+    generated_at: AwareDatetime
+    application: AdminApplicationOverviewResponse
+    health: AdminHealthOverviewResponse
+    database: AdminDatabaseOverviewResponse
+    users: AdminUsersOverviewResponse | None
+    sessions: AdminSessionsOverviewResponse | None
+    travel_records: AdminTravelRecordsOverviewResponse | None
 
 
 class AdminUserResponse(BaseModel):

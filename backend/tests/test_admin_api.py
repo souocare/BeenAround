@@ -5,12 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.access_tokens import AccessTokenService
@@ -18,12 +20,17 @@ from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password, verify_password
 from app.db.base import Base
+from app.db.diagnostics import DatabaseDiagnostics, DatabaseHealth
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
 from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
-from app.schemas.admin import AdminUserCreateRequest, AdminUserPasswordResetRequest
+from app.schemas.admin import (
+    AdminOverviewResponse,
+    AdminUserCreateRequest,
+    AdminUserPasswordResetRequest,
+)
 from app.services.auth_sessions import AuthSessionService
 from app.services.user_administration import (
     InvalidActingAdministratorError,
@@ -326,9 +333,22 @@ def test_admin_overview_allows_web_administrator(
 
     assert response.status_code == 200, response.text
 
-    assert response.json() == {
-        "users_count": 2,
-    }
+    assert response.headers["cache-control"] == "no-store"
+
+    overview = AdminOverviewResponse.model_validate(
+        response.json()
+    )
+
+    assert overview.users is not None
+    assert overview.users.registered_count == 2
+    assert overview.users.active_count == 2
+    assert overview.users.admin_count == 1
+
+    assert overview.sessions is not None
+    assert overview.sessions.active_count == 1
+
+    assert overview.health.api == "operational"
+    assert overview.health.database == DatabaseHealth.OPERATIONAL
 
 
 def test_admin_overview_allows_mobile_administrator(
@@ -347,9 +367,22 @@ def test_admin_overview_allows_mobile_administrator(
 
     assert response.status_code == 200, response.text
 
-    assert response.json() == {
-        "users_count": 2,
-    }
+    assert response.headers["cache-control"] == "no-store"
+
+    overview = AdminOverviewResponse.model_validate(
+        response.json()
+    )
+
+    assert overview.users is not None
+    assert overview.users.registered_count == 2
+    assert overview.users.active_count == 2
+    assert overview.users.admin_count == 1
+
+    assert overview.sessions is not None
+    assert overview.sessions.active_count == 1
+
+    assert overview.health.api == "operational"
+    assert overview.health.database == DatabaseHealth.OPERATIONAL
 
 
 def test_admin_overview_rejects_regular_web_user(
@@ -563,29 +596,105 @@ def test_revoked_mobile_session_cannot_access_admin_overview(
 # Response contract
 # ---------------------------------------------------------------------------
 
-
 def test_admin_overview_exposes_only_aggregate_information(
     admin_client: tuple[TestClient, Engine, Settings],
 ) -> None:
     """The overview must not expose individual account information."""
 
-    client, _, _ = admin_client
+    client, engine, settings = admin_client
 
     login_web(client, "admin")
 
     response = client.get(ADMIN_OVERVIEW_URL)
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
 
     body = response.json()
 
-    assert set(body) == {"users_count"}
+    assert set(body) == {
+        "generated_at",
+        "application",
+        "health",
+        "database",
+        "users",
+        "sessions",
+        "travel_records",
+    }
 
-    assert body["users_count"] == 2
+    assert set(body["application"]) == {
+        "name",
+        "version",
+        "environment",
+        "started_at",
+        "uptime_seconds",
+    }
+
+    assert set(body["health"]) == {
+        "api",
+        "database",
+    }
+
+    assert set(body["database"]) == {
+        "engine",
+        "size_bytes",
+        "migrations",
+    }
+
+    assert set(body["database"]["migrations"]) == {
+        "status",
+        "current_revisions",
+        "expected_revisions",
+    }
+
+    assert set(body["users"]) == {
+        "registered_count",
+        "active_count",
+        "inactive_count",
+        "admin_count",
+        "active_admin_count",
+    }
+
+    assert set(body["sessions"]) == {
+        "active_count",
+    }
+
+    assert set(body["travel_records"]) == {
+        "country_visits_count",
+        "city_visits_count",
+        "flights_count",
+        "trips_count",
+    }
+
+    assert body["users"]["registered_count"] == 2
 
     assert "admin@example.com" not in response.text
-
     assert "regular@example.com" not in response.text
+    assert "regularuser" not in response.text
+    assert "Regular User" not in response.text
+    assert TEST_PASSWORD not in response.text
+    assert TEST_SECRET_KEY not in response.text
+    assert settings.database_url not in response.text
+
+    assert engine.url.database is not None
+    assert engine.url.database not in response.text
+
+    with Session(engine) as session:
+        users = session.scalars(select(User)).all()
+
+        for user in users:
+            assert str(user.id) not in response.text
+            assert user.id.hex not in response.text
+            assert user.password_hash not in response.text
+
+        auth_sessions = session.scalars(
+            select(AuthSession)
+        ).all()
+
+        for auth_session in auth_sessions:
+            assert str(auth_session.id) not in response.text
+            assert auth_session.id.hex not in response.text
+            assert auth_session.credential_hash not in response.text
 
 
 def test_admin_overview_counts_inactive_users(
@@ -607,10 +716,210 @@ def test_admin_overview_counts_inactive_users(
 
     assert response.status_code == 200
 
-    assert response.json() == {
-        "users_count": 2,
+    assert response.json()["users"] == {
+        "registered_count": 2,
+        "active_count": 1,
+        "inactive_count": 1,
+        "admin_count": 1,
+        "active_admin_count": 1,
     }
 
+def test_admin_overview_reports_application_metadata(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, settings = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+
+    application = response.json()["application"]
+
+    assert application["name"] == settings.app_name
+    assert application["environment"] == settings.environment
+    assert application["version"] == client.app.version
+    assert application["started_at"] is not None
+    assert application["uptime_seconds"] >= 0
+
+
+def test_admin_overview_reports_actual_database_size(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+
+    database = response.json()["database"]
+
+    assert database["engine"] == "sqlite"
+    assert engine.url.database is not None
+
+    assert database["size_bytes"] == Path(
+        engine.url.database
+    ).stat().st_size
+
+
+def test_admin_overview_reports_unversioned_database(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+
+    migrations = response.json()["database"]["migrations"]
+
+    assert migrations["status"] == "unversioned"
+    assert migrations["current_revisions"] == []
+    assert migrations["expected_revisions"]
+
+
+def test_admin_overview_reports_empty_travel_records(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+
+    assert response.json()["travel_records"] == {
+        "country_visits_count": 0,
+        "city_visits_count": 0,
+        "flights_count": 0,
+        "trips_count": 0,
+    }
+
+
+def test_admin_overview_counts_web_and_mobile_sessions(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+    login_mobile(client, "admin")
+    login_mobile(client, "regularuser")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+
+    assert response.json()["sessions"] == {
+        "active_count": 3,
+    }
+
+
+def test_admin_overview_returns_partial_database_diagnostics(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    with patch(
+        "app.services.admin_overview.get_database_diagnostics",
+        return_value=DatabaseDiagnostics(
+            engine="sqlite",
+            health=DatabaseHealth.UNAVAILABLE,
+            size_bytes=None,
+        ),
+    ):
+        response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    body = response.json()
+
+    assert body["health"] == {
+        "api": "operational",
+        "database": "unavailable",
+    }
+
+    assert body["database"] == {
+        "engine": "sqlite",
+        "size_bytes": None,
+        "migrations": {
+            "status": "unknown",
+            "current_revisions": None,
+            "expected_revisions": None,
+        },
+    }
+
+    assert body["users"] is None
+    assert body["sessions"] is None
+    assert body["travel_records"] is None
+
+
+def test_admin_overview_returns_safe_database_failure(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "admin")
+
+    with patch(
+        "app.services.admin_overview.get_user_aggregates",
+        side_effect=OperationalError(
+            "SELECT sensitive_database_information",
+            {},
+            RuntimeError("Internal database connection details"),
+        ),
+    ):
+        response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+
+    assert response.json() == {
+        "detail": "Administrative metrics are temporarily unavailable.",
+    }
+
+    assert "sensitive_database_information" not in response.text
+    assert "Internal database connection details" not in response.text
+
+
+def test_admin_overview_does_not_collect_metrics_for_regular_user(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    login_web(client, "regularuser")
+
+    with patch(
+        "app.api.admin.collect_admin_overview"
+    ) as collect_overview:
+        response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 403
+
+    collect_overview.assert_not_called()
+
+
+def test_admin_overview_does_not_collect_metrics_without_authentication(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_client
+
+    with patch(
+        "app.api.admin.collect_admin_overview"
+    ) as collect_overview:
+        response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 401
+
+    collect_overview.assert_not_called()
 
 # ---------------------------------------------------------------------------
 # Administrative user listing

@@ -1,47 +1,57 @@
 """Administrative API endpoints."""
 
 from typing import Annotated
-
-from fastapi import APIRouter, Depends, Query, Response, HTTPException, status
-
-from app.api.dependencies import DatabaseSession, require_api_admin
-from app.repositories.users import count_users, list_users
-from app.schemas.admin import (
-    AdminOverviewResponse,
-    AdminUserResponse,
-    AdminUsersListResponse,
-    AdminUserCreateRequest,
-    AdminUserAdminStatusRequest,
-    AdminSessionRevocationResponse,
-)
-from app.services.user_administration import (
-    AdminUserAlreadyExistsError,
-    create_admin_user,
-)
 from uuid import UUID
 
-from app.api.dependencies import AdminApiUser
-from app.schemas.admin import AdminUserStatusRequest
-from app.services.user_administration import (
-    AdminSelfDeactivationError,
-    AdminUserNotFoundError,
-    InvalidActingAdministratorError,
-    LastActiveAdministratorError,
-    set_admin_user_active,
-    AdminSelfDemotionError,
-    set_admin_user_privileges,
-)
-from app.api.dependencies import CurrentApiAuthentication
-from app.schemas.admin import AdminUserPasswordResetRequest
-from app.services.user_administration import (
-    AdminPasswordReuseError,
-    AdminSelfPasswordResetError,
-    InvalidActingAdministratorSessionError,
-    reset_admin_user_password,
-    AdminSelfSessionRevocationError,
-    revoke_admin_user_sessions,
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
 )
 
+from app.api.dependencies import (
+    CurrentApiAuthentication,
+    DatabaseSession,
+    require_api_admin,
+)
+from app.repositories.users import list_users
+from app.schemas.admin import (
+    AdminOverviewResponse,
+    AdminSessionRevocationResponse,
+    AdminUserAdminStatusRequest,
+    AdminUserCreateRequest,
+    AdminUserPasswordResetRequest,
+    AdminUserResponse,
+    AdminUsersListResponse,
+    AdminUserStatusRequest,
+)
+from app.services.admin_overview import (
+    AdminOverviewUnavailableError,
+)
+from app.services.admin_overview import (
+    get_admin_overview as collect_admin_overview,
+)
+from app.services.user_administration import (
+    AdminPasswordReuseError,
+    AdminSelfDeactivationError,
+    AdminSelfDemotionError,
+    AdminSelfPasswordResetError,
+    AdminSelfSessionRevocationError,
+    AdminUserAlreadyExistsError,
+    AdminUserNotFoundError,
+    InvalidActingAdministratorError,
+    InvalidActingAdministratorSessionError,
+    LastActiveAdministratorError,
+    create_admin_user,
+    reset_admin_user_password,
+    revoke_admin_user_sessions,
+    set_admin_user_active,
+    set_admin_user_privileges,
+)
 
 router = APIRouter(
     prefix="/admin",
@@ -49,22 +59,51 @@ router = APIRouter(
     dependencies=[Depends(require_api_admin)],
 )
 
-
 @router.get(
     "/overview",
     response_model=AdminOverviewResponse,
+    responses={
+        503: {
+            "description": "Administrative metrics unavailable.",
+        },
+    },
 )
 def get_admin_overview(
+    request: Request,
     session: DatabaseSession,
     response: Response,
 ) -> AdminOverviewResponse:
-    """Return basic information about the installation."""
+    """Return a privacy-conscious overview of the installation."""
 
     response.headers["Cache-Control"] = "no-store"
 
-    return AdminOverviewResponse(
-        users_count=count_users(session),
-    )
+    application = request.app
+    settings = application.state.settings
+
+    try:
+        return collect_admin_overview(
+            session=session,
+            application_name=settings.app_name,
+            application_version=application.version,
+            environment=settings.environment,
+            started_at=getattr(
+                application.state,
+                "started_at",
+                None,
+            ),
+            started_monotonic=getattr(
+                application.state,
+                "started_monotonic",
+                None,
+            ),
+        )
+
+    except AdminOverviewUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Administrative metrics are temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
 
 
 @router.get(
