@@ -235,7 +235,7 @@ class AuthSessionRepository:
         """Validate the acting session under SQLite's write reservation.
 
         The conditional UPDATE acquires the transaction's write
-        reservation without changing session business data.
+        reservation without changing session business data or timestamps.
 
         The caller must keep the transaction open until its session
         management operation completes.
@@ -250,6 +250,7 @@ class AuthSessionRepository:
             )
             .values(
                 expires_at=AuthSession.expires_at,
+                updated_at=AuthSession.updated_at,
             )
             .execution_options(synchronize_session=False)
         )

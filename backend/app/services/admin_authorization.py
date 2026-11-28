@@ -32,7 +32,10 @@ def _ensure_acting_administrator(
             User.is_active.is_(True),
             User.is_admin.is_(True),
         )
-        .values(is_admin=User.is_admin)
+        .values(
+            is_admin=User.is_admin,
+            updated_at=User.updated_at,
+        )
         .execution_options(synchronize_session=False)
     )
 
@@ -79,6 +82,8 @@ def authorize_admin_mutation(
 
     Administrator privileges are then revalidated while the
     transaction holds that reservation.
+
+    Neither authorization UPDATE modifies business data or timestamps.
 
     The caller must keep the transaction open until the administrative
     operation completes and is responsible for committing or rolling
