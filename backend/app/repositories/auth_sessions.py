@@ -1,10 +1,23 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.auth_session import AuthSession, AuthSessionType
+from app.models.user import User
+
+
+def _active_session_conditions(
+    now: datetime,
+) -> tuple[ColumnElement[bool], ...]:
+    """Return the SQL predicates shared by active session queries."""
+
+    return (
+        AuthSession.revoked_at.is_(None),
+        AuthSession.expires_at > now,
+    )
 
 
 class AuthSessionRepository:
@@ -48,8 +61,7 @@ class AuthSessionRepository:
                 AuthSession.id == session_id,
                 AuthSession.session_type == AuthSessionType.MOBILE,
                 AuthSession.credential_hash == old_credential_hash,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > now,
+                *_active_session_conditions(now),
             )
             .values(
                 credential_hash=new_credential_hash,
@@ -75,8 +87,7 @@ class AuthSessionRepository:
             .where(
                 AuthSession.credential_hash == credential_hash,
                 AuthSession.session_type == AuthSessionType.MOBILE,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > now,
+                *_active_session_conditions(now),
             )
             .values(
                 revoked_at=now,
@@ -154,8 +165,7 @@ class AuthSessionRepository:
             select(AuthSession)
             .where(
                 AuthSession.user_id == user_id,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > now,
+                *_active_session_conditions(now),
             )
             .order_by(
                 AuthSession.created_at.desc(),
@@ -164,6 +174,25 @@ class AuthSessionRepository:
         )
 
         return list(self._session.scalars(statement))
+
+    def count_active_sessions(
+        self,
+        *,
+        now: datetime,
+    ) -> int:
+        """Count valid authentication sessions belonging to active accounts."""
+
+        statement = (
+            select(func.count(AuthSession.id))
+            .select_from(AuthSession)
+            .join(User, User.id == AuthSession.user_id)
+            .where(
+                *_active_session_conditions(now),
+                User.is_active.is_(True),
+            )
+        )
+
+        return self._session.execute(statement).scalar_one()
 
     def revoke_active_for_user(
         self,
@@ -186,8 +215,7 @@ class AuthSessionRepository:
                 AuthSession.id == session_id,
                 AuthSession.user_id == user_id,
                 AuthSession.id != exclude_session_id,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > now,
+                *_active_session_conditions(now),
             )
             .values(revoked_at=now)
             .execution_options(synchronize_session=False)
@@ -218,8 +246,7 @@ class AuthSessionRepository:
             .where(
                 AuthSession.id == session_id,
                 AuthSession.user_id == user_id,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > now,
+                *_active_session_conditions(now),
             )
             .values(
                 expires_at=AuthSession.expires_at,
@@ -230,31 +257,3 @@ class AuthSessionRepository:
         result = self._session.execute(statement)
 
         return result.rowcount == 1
-
-
-def revoke_all_sessions(
-    self,
-    *,
-    user_id: UUID,
-    now: datetime,
-) -> int:
-    """Revoke every non-revoked session belonging to a user.
-
-    Includes Web and Mobile sessions.
-
-    The caller owns the transaction.
-    """
-
-    statement = (
-        update(AuthSession)
-        .where(
-            AuthSession.user_id == user_id,
-            AuthSession.revoked_at.is_(None),
-        )
-        .values(revoked_at=now)
-        .execution_options(synchronize_session=False)
-    )
-
-    result = self._session.execute(statement)
-
-    return result.rowcount
