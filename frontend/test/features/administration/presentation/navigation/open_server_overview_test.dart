@@ -1026,4 +1026,364 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+  group('Persistent refresh failure notice', () {
+    void configureViewport(
+      WidgetTester tester, {
+      Size size = const Size(390, 844),
+    }) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+    }
+
+    ScrollPosition dashboardScrollPosition(WidgetTester tester) {
+      final dashboardContext = tester.element(findDashboard());
+
+      return Scrollable.of(dashboardContext).position;
+    }
+
+    Future<void> failRefresh(WidgetTester tester) async {
+      repository.onGet = () async {
+        throw const AdministrationException(AdministrationFailure.unavailable);
+      };
+
+      await tester.tap(findRefreshButton());
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> scrollToDatabase(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Expected Revisions'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Expected Revisions').hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('keeps the refresh failure notice outside the dashboard', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh'), findsOneWidget);
+
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Unable to refresh'),
+        ),
+        findsNothing,
+      );
+
+      expect(findDashboard(), findsOneWidget);
+      expect(findRegisteredUsersValue('5'), findsOneWidget);
+    });
+
+    testWidgets('shows the warning while viewing database details', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await scrollToDatabase(tester);
+
+      expect(
+        findLastUpdated('28 Nov 2026, 13:50:02 UTC').hitTestable(),
+        findsNothing,
+      );
+
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh').hitTestable(), findsOneWidget);
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
+      expect(findDashboard(), findsOneWidget);
+
+      expect(repository.getCalls, 2);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('preserves dashboard scroll position after refresh failure', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await scrollToDatabase(tester);
+
+      final position = dashboardScrollPosition(tester);
+      final previousOffset = position.pixels;
+
+      expect(previousOffset, greaterThan(0));
+
+      await failRefresh(tester);
+
+      final updatedPosition = dashboardScrollPosition(tester);
+
+      expect(updatedPosition, same(position));
+      expect(updatedPosition.pixels, closeTo(previousOffset, 1));
+      expect(find.text('Unable to refresh').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('keeps the notice visible while scrolling the dashboard', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      final notice = find.text('Unable to refresh');
+      final initialPosition = tester.getTopLeft(notice);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+
+      await tester.pumpAndSettle();
+
+      expect(dashboardScrollPosition(tester).pixels, greaterThan(0));
+      expect(notice.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(notice), initialPosition);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('retry from the persistent notice retains dashboard position', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+
+      final position = dashboardScrollPosition(tester);
+
+      position.jumpTo(position.maxScrollExtent / 2);
+      await tester.pumpAndSettle();
+
+      final previousOffset = position.pixels;
+
+      await failRefresh(tester);
+
+      final pending = Completer<AdminOverview>();
+
+      repository.onGet = () => pending.future;
+
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+
+      expect(find.text('Unable to refresh'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      expect(dashboardScrollPosition(tester), same(position));
+      expect(position.pixels, closeTo(previousOffset, 1));
+
+      pending.complete(createAdminOverview(registeredCount: 9));
+
+      await tester.pumpAndSettle();
+
+      expect(findRegisteredUsersValue('9'), findsOneWidget);
+      expect(find.text('Unable to refresh'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      expect(dashboardScrollPosition(tester), same(position));
+      expect(position.pixels, closeTo(previousOffset, 1));
+
+      expect(repository.getCalls, 3);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('does not duplicate the notice after consecutive failures', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh'), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unable to refresh'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(findDashboard(), findsOneWidget);
+      expect(findRegisteredUsersValue('5'), findsOneWidget);
+      expect(repository.getCalls, 3);
+    });
+
+    testWidgets('manual refresh clears the notice after recovery', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      repository.onGet = () async {
+        return createAdminOverview(registeredCount: 12);
+      };
+
+      await tester.tap(findRefreshButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unable to refresh'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(findRegisteredUsersValue('12'), findsOneWidget);
+      expect(repository.getCalls, 3);
+    });
+
+    for (final failure in [
+      AdministrationFailure.unauthorized,
+      AdministrationFailure.forbidden,
+    ]) {
+      testWidgets('removes notice and snapshot after $failure on retry', (
+        tester,
+      ) async {
+        configureViewport(tester);
+
+        await pumpNavigationHost(tester);
+        await openPage(tester);
+        await failRefresh(tester);
+
+        expect(find.text('Unable to refresh'), findsOneWidget);
+        expect(findDashboard(), findsOneWidget);
+
+        repository.onGet = () async {
+          throw AdministrationException(failure);
+        };
+
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Unable to refresh'), findsNothing);
+        expect(findDashboard(), findsNothing);
+        expect(find.byType(OverviewMetricCard), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+        expect(findRefreshButton(), findsNothing);
+
+        expect(find.textContaining('Last updated:'), findsNothing);
+
+        final expectedMessage = failure == AdministrationFailure.unauthorized
+            ? 'no longer authorized'
+            : 'no longer have permission';
+
+        expect(find.textContaining(expectedMessage), findsOneWidget);
+        expect(repository.getCalls, 3);
+      });
+    }
+
+    testWidgets('removes the notice and snapshot after session replacement', (
+      tester,
+    ) async {
+      configureViewport(tester);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh'), findsOneWidget);
+
+      await authCubit.acceptLogin(const LoginResult(user: secondAdmin));
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServerOverviewPage), findsNothing);
+      expect(findDashboard(), findsNothing);
+      expect(find.text('Unable to refresh'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('supports a small portrait display', (tester) async {
+      configureViewport(tester, size: const Size(320, 568));
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh').hitTestable(), findsOneWidget);
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
+
+      expect(tester.getSize(find.byType(ListView)).height, greaterThan(0));
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('supports a short landscape display', (tester) async {
+      configureViewport(tester, size: const Size(844, 390));
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh').hitTestable(), findsOneWidget);
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
+
+      expect(tester.getSize(find.byType(ListView)).height, greaterThan(0));
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('preserves dashboard space with enlarged accessibility text', (
+      tester,
+    ) async {
+      configureViewport(tester, size: const Size(320, 568));
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      expect(find.text('Unable to refresh'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      expect(tester.getSize(find.byType(ListView)).height, greaterThan(0));
+
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('aligns the persistent notice with the desktop dashboard', (
+      tester,
+    ) async {
+      configureViewport(tester, size: const Size(1600, 1000));
+
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+      await failRefresh(tester);
+
+      final noticeCard = find.ancestor(
+        of: find.text('Unable to refresh'),
+        matching: find.byType(Card),
+      );
+
+      expect(noticeCard, findsOneWidget);
+
+      final noticeSize = tester.getSize(noticeCard);
+      final dashboardSize = tester.getSize(findDashboard());
+
+      expect(noticeSize.width, closeTo(1120, 0.1));
+      expect(noticeSize.width, closeTo(dashboardSize.width, 0.1));
+
+      expect(
+        tester.getCenter(noticeCard).dx,
+        closeTo(tester.getCenter(findDashboard()).dx, 0.1),
+      );
+
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

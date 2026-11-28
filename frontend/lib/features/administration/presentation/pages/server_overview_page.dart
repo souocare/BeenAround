@@ -16,6 +16,8 @@ class ServerOverviewPage extends StatelessWidget {
   const ServerOverviewPage({super.key});
 
   static const _maximumContentWidth = 1120.0;
+  static const _horizontalPadding = 20.0;
+  static const _maximumNoticeHeightFraction = 0.4;
 
   @override
   Widget build(BuildContext context) {
@@ -95,56 +97,75 @@ class ServerOverviewPage extends StatelessWidget {
   ) {
     final cubit = context.read<AdminOverviewCubit>();
 
-    return Column(
-      children: [
-        SizedBox(
-          height: 4,
-          child: state.isRefreshing
-              ? const LinearProgressIndicator(
-                  semanticsLabel: 'Refreshing server information',
-                )
-              : null,
-        ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Column(
+          children: [
+            SizedBox(
+              height: 4,
+              child: state.isRefreshing
+                  ? const LinearProgressIndicator(
+                      semanticsLabel: 'Refreshing server information',
+                    )
+                  : null,
+            ),
 
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: cubit.loadOverview,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: AppSpacing.xl,
-              ),
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: _maximumContentWidth,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (state.hasRefreshFailure) ...[
-                          _RefreshFailureNotice(
-                            onRetry: () {
-                              cubit.loadOverview();
-                            },
-                          ),
-
-                          const SizedBox(height: AppSpacing.xl),
-                        ],
-
-                        ServerOverviewDashboard(overview: overview),
-                      ],
+            if (state.hasRefreshFailure)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      constraints.maxHeight * _maximumNoticeHeightFraction,
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _horizontalPadding,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: _maximumContentWidth,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: _RefreshFailureNotice(
+                          onRetry: () {
+                            cubit.loadOverview();
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ],
+              ),
+
+            Expanded(
+              key: const ValueKey('server-overview-scroll-area'),
+              child: RefreshIndicator(
+                onRefresh: cubit.loadOverview,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _horizontalPadding,
+                    vertical: AppSpacing.xl,
+                  ),
+                  children: [
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: _maximumContentWidth,
+                        ),
+                        child: ServerOverviewDashboard(overview: overview),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -162,6 +183,9 @@ class ServerOverviewPage extends StatelessWidget {
   }
 }
 
+/// Persistent notification that the displayed snapshot could not be refreshed.
+///
+/// The notice is independent of the dashboard scroll position.
 class _RefreshFailureNotice extends StatelessWidget {
   const _RefreshFailureNotice({required this.onRetry});
 
@@ -178,46 +202,89 @@ class _RefreshFailureNotice extends StatelessWidget {
         margin: EdgeInsets.zero,
         color: colors.errorContainer,
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+
+              final useHorizontalLayout =
+                  constraints.maxWidth >= 440 * textScale;
+
+              final message = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline, color: colors.onErrorContainer),
+                  Text(
+                    'Unable to refresh',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
 
-                  const SizedBox(width: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.xs),
 
-                  Expanded(
-                    child: Text(
-                      'Unable to refresh',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: colors.onErrorContainer,
-                      ),
+                  Text(
+                    'Showing previously loaded server information.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onErrorContainer,
                     ),
                   ),
                 ],
-              ),
+              );
 
-              const SizedBox(height: AppSpacing.sm),
-
-              Text(
-                'Showing previously loaded server information.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onErrorContainer,
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.sm),
-
-              TextButton(
+              final retryButton = TextButton(
                 onPressed: onRetry,
                 style: TextButton.styleFrom(
                   foregroundColor: colors.onErrorContainer,
                 ),
                 child: const Text('Retry'),
-              ),
-            ],
+              );
+
+              final information = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.info_outline,
+                      color: colors.onErrorContainer,
+                    ),
+                  ),
+
+                  const SizedBox(width: AppSpacing.md),
+
+                  Expanded(child: message),
+                ],
+              );
+
+              if (useHorizontalLayout) {
+                return Row(
+                  children: [
+                    Expanded(child: information),
+
+                    const SizedBox(width: AppSpacing.md),
+
+                    retryButton,
+                  ],
+                );
+              }
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  information,
+
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: retryButton,
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
