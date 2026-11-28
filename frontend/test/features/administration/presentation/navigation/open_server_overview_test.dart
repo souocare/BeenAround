@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:beenaround/features/administration/presentation/widgets/server_overview/overview_metric_card.dart';
 import 'package:beenaround/features/administration/presentation/widgets/server_overview/server_overview_dashboard.dart';
 import '../../fixtures/admin_overview_fixture.dart';
+import 'package:beenaround/app/theme/app_theme.dart';
 
 const adminUser = AuthenticatedUser(
   id: 'admin-1',
@@ -90,13 +91,17 @@ void main() {
     }
   });
 
-  Future<void> pumpNavigationHost(WidgetTester tester) async {
+  Future<void> pumpNavigationHost(
+    WidgetTester tester, {
+    ThemeData? theme,
+  }) async {
     await tester.pumpWidget(
       RepositoryProvider<AdministrationRepository>.value(
         value: repository,
         child: BlocProvider<AuthCubit>.value(
           value: authCubit,
           child: MaterialApp(
+            theme: theme,
             home: Scaffold(
               body: Builder(
                 builder: (context) {
@@ -1385,5 +1390,186 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+  });
+  group('Server Overview accessibility guidelines', () {
+    void configureAccessibilityViewport(WidgetTester tester) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+    }
+
+    Future<void> expectAccessibleControls(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    }
+
+    Future<void> expectAccessibleText(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+    }
+
+    Future<void> triggerRefreshFailure(WidgetTester tester) async {
+      repository.onGet = () async {
+        throw const AdministrationException(AdministrationFailure.unavailable);
+      };
+
+      await tester.tap(findRefreshButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unable to refresh').hitTestable(), findsOneWidget);
+    }
+
+    for (final brightness in Brightness.values) {
+      final theme = brightness == Brightness.dark
+          ? AppTheme.dark
+          : AppTheme.light;
+
+      group(brightness.name, () {
+        testWidgets('ready dashboard has accessible controls', (tester) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          expect(findDashboard(), findsOneWidget);
+          expect(findRefreshButton(), findsOneWidget);
+
+          await expectAccessibleControls(tester);
+        });
+
+        testWidgets('ready dashboard has accessible text contrast', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          expect(findDashboard(), findsOneWidget);
+
+          await expectAccessibleText(tester);
+        });
+
+        testWidgets('database details have accessible controls', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          await tester.ensureVisible(find.text('Expected Revisions'));
+
+          await tester.pumpAndSettle();
+
+          expect(find.text('Expected Revisions').hitTestable(), findsOneWidget);
+
+          await expectAccessibleControls(tester);
+        });
+
+        testWidgets('database details have accessible text contrast', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          await tester.ensureVisible(find.text('Expected Revisions'));
+
+          await tester.pumpAndSettle();
+
+          await expectAccessibleText(tester);
+        });
+
+        testWidgets('initial failure has accessible controls', (tester) async {
+          configureAccessibilityViewport(tester);
+
+          repository.onGet = () async {
+            throw const AdministrationException(
+              AdministrationFailure.unavailable,
+            );
+          };
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          expect(find.text('Retry').hitTestable(), findsOneWidget);
+
+          expect(findDashboard(), findsNothing);
+
+          await expectAccessibleControls(tester);
+        });
+
+        testWidgets('initial failure has accessible text contrast', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          repository.onGet = () async {
+            throw const AdministrationException(
+              AdministrationFailure.unavailable,
+            );
+          };
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          await expectAccessibleText(tester);
+        });
+
+        testWidgets('refresh failure has accessible controls', (tester) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          await triggerRefreshFailure(tester);
+
+          expect(find.text('Retry').hitTestable(), findsOneWidget);
+
+          expect(findDashboard(), findsOneWidget);
+
+          await expectAccessibleControls(tester);
+        });
+
+        testWidgets('refresh failure has accessible text contrast', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          await triggerRefreshFailure(tester);
+
+          await expectAccessibleText(tester);
+        });
+
+        testWidgets('authorization failure has accessible text contrast', (
+          tester,
+        ) async {
+          configureAccessibilityViewport(tester);
+
+          repository.onGet = () async {
+            throw const AdministrationException(
+              AdministrationFailure.forbidden,
+            );
+          };
+
+          await pumpNavigationHost(tester, theme: theme);
+          await openPage(tester);
+
+          expect(findDashboard(), findsNothing);
+          expect(find.text('Retry'), findsNothing);
+
+          await expectAccessibleText(tester);
+        });
+      });
+    }
   });
 }
