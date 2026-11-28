@@ -94,6 +94,8 @@ class OverviewHealthSection extends StatelessWidget {
 }
 
 /// A presentation-only card for an individual health indicator.
+///
+/// The service name and its reported status form one semantic unit.
 class _HealthCard extends StatelessWidget {
   const _HealthCard({
     required this.icon,
@@ -111,29 +113,34 @@ class _HealthCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 23, color: theme.colorScheme.onSurfaceVariant),
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$title, $statusLabel',
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 23, color: theme.colorScheme.onSurfaceVariant),
 
-            const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.md),
 
-            Text(
-              title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
 
-            const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.md),
 
-            OverviewStatusBadge(label: statusLabel, tone: tone),
-          ],
+              OverviewStatusBadge(label: statusLabel, tone: tone),
+            ],
+          ),
         ),
       ),
     );

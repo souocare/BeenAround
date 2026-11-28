@@ -31,6 +31,9 @@ class OverviewInformationCard extends StatelessWidget {
 ///
 /// Narrow layouts and larger text scales use a vertical arrangement.
 /// Values remain visible without truncation.
+///
+/// Non-interactive rows expose their label and value as a single
+/// semantic unit. Selectable values preserve their native semantics.
 class OverviewInformationRow extends StatelessWidget {
   const OverviewInformationRow({
     required this.label,
@@ -61,7 +64,7 @@ class OverviewInformationRow extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
 
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -103,6 +106,17 @@ class OverviewInformationRow extends StatelessWidget {
           );
         },
       ),
+    );
+
+    if (selectable) {
+      return content;
+    }
+
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$label, $value',
+      child: content,
     );
   }
 }
