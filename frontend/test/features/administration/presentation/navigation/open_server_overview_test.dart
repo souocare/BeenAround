@@ -14,7 +14,8 @@ import 'package:beenaround/features/auth/domain/mobile_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:beenaround/features/administration/presentation/widgets/server_overview/overview_metric_card.dart';
+import 'package:beenaround/features/administration/presentation/widgets/server_overview/server_overview_dashboard.dart';
 import '../../fixtures/admin_overview_fixture.dart';
 
 const adminUser = AuthenticatedUser(
@@ -131,6 +132,29 @@ void main() {
     );
   }
 
+  Finder findRegisteredUsersCard() {
+    return find.byWidgetPredicate(
+      (widget) =>
+          widget is OverviewMetricCard && widget.label == 'Registered Users',
+      description: 'Registered Users metric card',
+    );
+  }
+
+  Finder findRegisteredUsersValue(String value) {
+    return find.descendant(
+      of: findRegisteredUsersCard(),
+      matching: find.text(value),
+    );
+  }
+
+  Finder findDashboard() {
+    return find.byType(ServerOverviewDashboard);
+  }
+
+  Finder findLastUpdated(String timestamp) {
+    return find.text('Last updated: $timestamp');
+  }
+
   testWidgets('opens Server Overview for authenticated administrator', (
     tester,
   ) async {
@@ -139,7 +163,7 @@ void main() {
     await openPage(tester);
 
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
     expect(repository.getCalls, 1);
   });
 
@@ -172,13 +196,14 @@ void main() {
     expect(find.byType(ServerOverviewPage), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Registered Users'), findsNothing);
+    expect(findDashboard(), findsNothing);
 
     pending.complete(createAdminOverview(registeredCount: 8));
 
     await tester.pumpAndSettle();
 
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('8'), findsOneWidget);
+    expect(findRegisteredUsersValue('8'), findsOneWidget);
   });
 
   testWidgets('shows unavailable instead of zero for missing user counts', (
@@ -214,8 +239,8 @@ void main() {
     await openPage(tester);
 
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('0'), findsNothing);
+    expect(findRegisteredUsersValue('Unavailable'), findsOneWidget);
+    expect(findRegisteredUsersValue('0'), findsNothing);
     expect(find.text('Retry'), findsNothing);
   });
 
@@ -248,7 +273,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('7'), findsOneWidget);
+    expect(findRegisteredUsersValue('7'), findsOneWidget);
     expect(repository.getCalls, 2);
   });
 
@@ -265,6 +290,7 @@ void main() {
 
     expect(find.textContaining('no longer have permission'), findsOneWidget);
     expect(find.text('Registered Users'), findsNothing);
+    expect(findDashboard(), findsNothing);
     expect(find.text('Retry'), findsNothing);
     expect(authCubit.state.isAuthenticated, isTrue);
   });
@@ -280,6 +306,7 @@ void main() {
 
     expect(find.textContaining('no longer authorized'), findsOneWidget);
     expect(find.text('Registered Users'), findsNothing);
+    expect(findDashboard(), findsNothing);
     expect(find.text('Retry'), findsNothing);
   });
 
@@ -318,6 +345,7 @@ void main() {
 
     expect(find.byType(ServerOverviewPage), findsNothing);
     expect(find.text('Registered Users'), findsNothing);
+    expect(findDashboard(), findsNothing);
     expect(find.text('Open Server Overview'), findsOneWidget);
   });
 
@@ -423,7 +451,7 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-    expect(find.text('100'), findsNothing);
+    expect(findRegisteredUsersValue('100'), findsNothing);
   });
 
   testWidgets('pending response cannot restore route after logout', (
@@ -454,7 +482,7 @@ void main() {
 
     await tester.pump();
 
-    expect(find.text('100'), findsNothing);
+    expect(findRegisteredUsersValue('100'), findsNothing);
   });
   testWidgets('manual refresh retains data until updated overview arrives', (
     tester,
@@ -462,7 +490,7 @@ void main() {
     await pumpNavigationHost(tester);
     await openPage(tester);
 
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
     expect(repository.getCalls, 1);
 
     final pending = Completer<AdminOverview>();
@@ -474,7 +502,7 @@ void main() {
 
     expect(repository.getCalls, 2);
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     final refreshButton = tester.widget<IconButton>(findRefreshButton());
@@ -485,8 +513,8 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('5'), findsNothing);
-    expect(find.text('8'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsNothing);
+    expect(findRegisteredUsersValue('8'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
 
     final updatedRefreshButton = tester.widget<IconButton>(findRefreshButton());
@@ -510,7 +538,7 @@ void main() {
 
     expect(repository.getCalls, 2);
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     expect(find.text('Unable to refresh'), findsOneWidget);
 
@@ -541,7 +569,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Unable to refresh'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     final pending = Completer<AdminOverview>();
 
@@ -553,15 +581,15 @@ void main() {
     expect(repository.getCalls, 3);
     expect(find.text('Unable to refresh'), findsNothing);
     expect(find.text('Retry'), findsNothing);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     pending.complete(createAdminOverview(registeredCount: 9));
 
     await tester.pumpAndSettle();
 
-    expect(find.text('5'), findsNothing);
-    expect(find.text('9'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsNothing);
+    expect(findRegisteredUsersValue('9'), findsOneWidget);
     expect(find.text('Unable to refresh'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
@@ -583,14 +611,14 @@ void main() {
 
     expect(repository.getCalls, 2);
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     pending.complete(createAdminOverview(registeredCount: 8));
 
     await tester.pumpAndSettle();
 
-    expect(find.text('5'), findsNothing);
-    expect(find.text('8'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsNothing);
+    expect(findRegisteredUsersValue('8'), findsOneWidget);
     expect(repository.getCalls, 2);
   });
 
@@ -600,7 +628,7 @@ void main() {
     await pumpNavigationHost(tester);
     await openPage(tester);
 
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     final complete = createAdminOverview();
 
@@ -631,9 +659,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Registered Users'), findsOneWidget);
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('5'), findsNothing);
-    expect(find.text('0'), findsNothing);
+    expect(findRegisteredUsersValue('Unavailable'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsNothing);
+    expect(findRegisteredUsersValue('0'), findsNothing);
     expect(find.text('Unable to refresh'), findsNothing);
     expect(repository.getCalls, 2);
   });
@@ -655,7 +683,7 @@ void main() {
       await tester.tap(find.byTooltip('Refresh'));
       await tester.pump();
 
-      expect(find.text('5'), findsOneWidget);
+      expect(findRegisteredUsersValue('5'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
       pending.completeError(AdministrationException(failure));
@@ -669,7 +697,8 @@ void main() {
       expect(find.textContaining(expectedMessage), findsOneWidget);
 
       expect(find.text('Registered Users'), findsNothing);
-      expect(find.text('5'), findsNothing);
+      expect(findDashboard(), findsNothing);
+      expect(findRegisteredUsersValue('5'), findsNothing);
       expect(find.text('Retry'), findsNothing);
       expect(find.byTooltip('Refresh'), findsNothing);
       expect(find.text('Unable to refresh'), findsNothing);
@@ -696,7 +725,7 @@ void main() {
         await tester.tap(find.byTooltip('Refresh'));
         await tester.pump();
 
-        expect(find.text('5'), findsOneWidget);
+        expect(findRegisteredUsersValue('5'), findsOneWidget);
         expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
         await authCubit.acceptLogin(LoginResult(user: replacementUser));
@@ -705,7 +734,8 @@ void main() {
 
         expect(find.byType(ServerOverviewPage), findsNothing);
         expect(find.text('Registered Users'), findsNothing);
-        expect(find.text('5'), findsNothing);
+        expect(findDashboard(), findsNothing);
+        expect(findRegisteredUsersValue('5'), findsNothing);
         expect(overviewCubit.isClosed, isTrue);
 
         pending.complete(createAdminOverview(registeredCount: 100));
@@ -713,7 +743,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(ServerOverviewPage), findsNothing);
-        expect(find.text('100'), findsNothing);
+        expect(findRegisteredUsersValue('100'), findsNothing);
         expect(find.text('Open Server Overview'), findsOneWidget);
       },
     );
@@ -732,7 +762,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh'));
     await tester.pump();
 
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     await tester.runAsync(() async {
       await authCubit.logout();
@@ -742,14 +772,15 @@ void main() {
 
     expect(find.byType(ServerOverviewPage), findsNothing);
     expect(find.text('Registered Users'), findsNothing);
-    expect(find.text('5'), findsNothing);
+    expect(findDashboard(), findsNothing);
+    expect(findRegisteredUsersValue('5'), findsNothing);
 
     pending.complete(createAdminOverview(registeredCount: 100));
 
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-    expect(find.text('100'), findsNothing);
+    expect(findRegisteredUsersValue('100'), findsNothing);
     expect(find.text('Open Server Overview'), findsOneWidget);
   });
 
@@ -766,7 +797,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh'));
     await tester.pump();
 
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
 
     await authCubit.acceptLogin(const LoginResult(user: regularUser));
 
@@ -781,7 +812,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-    expect(find.text('5'), findsNothing);
+    expect(findRegisteredUsersValue('5'), findsNothing);
     expect(find.text('Unable to refresh'), findsNothing);
     expect(find.text('Retry'), findsNothing);
   });
@@ -803,7 +834,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh'));
     await tester.pump();
 
-    expect(find.text('5'), findsOneWidget);
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
     expect(overviewCubit.isClosed, isFalse);
 
     await tester.tap(find.byTooltip('Back'));
@@ -817,7 +848,182 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ServerOverviewPage), findsNothing);
-    expect(find.text('100'), findsNothing);
+    expect(findRegisteredUsersValue('100'), findsNothing);
     expect(find.text('Open Server Overview'), findsOneWidget);
+  });
+  testWidgets('renders the complete server overview dashboard', (tester) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    expect(findDashboard(), findsOneWidget);
+
+    expect(find.text('SYSTEM HEALTH'), findsOneWidget);
+    expect(find.text('APPLICATION'), findsOneWidget);
+    expect(find.text('USERS & SESSIONS'), findsOneWidget);
+    expect(find.text('TRAVEL RECORDS'), findsOneWidget);
+    expect(find.text('DATABASE'), findsOneWidget);
+
+    expect(findLastUpdated('28 Nov 2026, 13:50:02 UTC'), findsOneWidget);
+
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
+
+    expect(repository.getCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('refresh retains the previous snapshot timestamp', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+
+    expect(findDashboard(), findsOneWidget);
+
+    expect(findLastUpdated('28 Nov 2026, 13:50:02 UTC'), findsOneWidget);
+
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
+
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    final updated = createAdminOverview(registeredCount: 1234);
+
+    pending.complete(
+      AdminOverview(
+        generatedAt: DateTime.utc(2026, 11, 28, 14),
+        application: updated.application,
+        health: updated.health,
+        database: updated.database,
+        users: updated.users,
+        sessions: updated.sessions,
+        travelRecords: updated.travelRecords,
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(findLastUpdated('28 Nov 2026, 13:50:02 UTC'), findsNothing);
+
+    expect(findLastUpdated('28 Nov 2026, 14:00:00 UTC'), findsOneWidget);
+
+    expect(findRegisteredUsersValue('1,234'), findsOneWidget);
+
+    expect(findRegisteredUsersValue('5'), findsNothing);
+
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(repository.getCalls, 2);
+  });
+  testWidgets('refresh failure preserves the displayed snapshot timestamp', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(findDashboard(), findsOneWidget);
+    expect(find.text('Unable to refresh'), findsOneWidget);
+
+    expect(findLastUpdated('28 Nov 2026, 13:50:02 UTC'), findsOneWidget);
+
+    expect(findRegisteredUsersValue('5'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 5));
+
+    expect(findLastUpdated('28 Nov 2026, 13:50:02 UTC'), findsOneWidget);
+
+    expect(repository.getCalls, 2);
+  });
+  for (final failure in [
+    AdministrationFailure.unauthorized,
+    AdministrationFailure.forbidden,
+  ]) {
+    testWidgets(
+      'authorization failure $failure removes the complete snapshot',
+      (tester) async {
+        await pumpNavigationHost(tester);
+        await openPage(tester);
+
+        expect(findDashboard(), findsOneWidget);
+
+        repository.onGet = () async {
+          throw AdministrationException(failure);
+        };
+
+        await tester.tap(find.byTooltip('Refresh'));
+        await tester.pumpAndSettle();
+
+        expect(findDashboard(), findsNothing);
+        expect(find.byType(OverviewMetricCard), findsNothing);
+
+        expect(find.text('SYSTEM HEALTH'), findsNothing);
+        expect(find.text('APPLICATION'), findsNothing);
+        expect(find.text('USERS & SESSIONS'), findsNothing);
+        expect(find.text('TRAVEL RECORDS'), findsNothing);
+        expect(find.text('DATABASE'), findsNothing);
+
+        expect(find.text('BeenAround'), findsNothing);
+        expect(find.textContaining('Last updated:'), findsNothing);
+        expect(find.byTooltip('Refresh'), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+        expect(repository.getCalls, 2);
+      },
+    );
+  }
+  testWidgets('allows scrolling to database migration details', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    expect(findDashboard(), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Expected Revisions'));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Expected Revisions').hitTestable(), findsOneWidget);
+
+    expect(find.byType(SelectableText), findsNWidgets(2));
+    expect(repository.getCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('centers dashboard content on large desktop displays', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 1000);
+
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    final dashboard = findDashboard();
+
+    expect(dashboard, findsOneWidget);
+
+    final size = tester.getSize(dashboard);
+    final center = tester.getCenter(dashboard);
+
+    expect(size.width, closeTo(1120, 0.1));
+    expect(center.dx, closeTo(800, 0.1));
+
+    expect(tester.takeException(), isNull);
   });
 }

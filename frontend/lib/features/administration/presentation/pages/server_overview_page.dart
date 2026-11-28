@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../app/theme/app_tokens.dart';
 import '../../application/admin_overview_cubit.dart';
 import '../../application/admin_overview_state.dart';
 import '../../domain/admin_overview.dart';
 import '../../domain/administration_failure.dart';
+import '../widgets/server_overview/server_overview_dashboard.dart';
 
 /// Displays aggregate information for the current administrator.
 ///
@@ -12,6 +14,8 @@ import '../../domain/administration_failure.dart';
 /// data confirmed for the current authenticated administrator session.
 class ServerOverviewPage extends StatelessWidget {
   const ServerOverviewPage({super.key});
+
+  static const _maximumContentWidth = 1120.0;
 
   @override
   Widget build(BuildContext context) {
@@ -33,14 +37,7 @@ class ServerOverviewPage extends StatelessWidget {
                 ),
             ],
           ),
-          body: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: _buildBody(context, state),
-              ),
-            ),
-          ),
+          body: SafeArea(child: _buildBody(context, state)),
         );
       },
     );
@@ -96,64 +93,49 @@ class ServerOverviewPage extends StatelessWidget {
     AdminOverviewState state,
     AdminOverview overview,
   ) {
-    final theme = Theme.of(context);
     final cubit = context.read<AdminOverviewCubit>();
 
     return Column(
       children: [
-        if (state.isRefreshing)
-          const LinearProgressIndicator(
-            semanticsLabel: 'Refreshing server information',
-          ),
+        SizedBox(
+          height: 4,
+          child: state.isRefreshing
+              ? const LinearProgressIndicator(
+                  semanticsLabel: 'Refreshing server information',
+                )
+              : null,
+        ),
 
         Expanded(
           child: RefreshIndicator(
             onRefresh: cubit.loadOverview,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: AppSpacing.xl,
+              ),
               children: [
-                if (state.hasRefreshFailure) ...[
-                  _RefreshFailureNotice(
-                    onRetry: () {
-                      cubit.loadOverview();
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                ],
-
-                Text(
-                  'OVERVIEW',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.1,
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: _maximumContentWidth,
+                    ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          'Registered Users',
-                          style: theme.textTheme.titleMedium,
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        Text(
-                          overview.users?.registeredCount.toString() ??
-                              'Unavailable',
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
+                        if (state.hasRefreshFailure) ...[
+                          _RefreshFailureNotice(
+                            onRetry: () {
+                              cubit.loadOverview();
+                            },
                           ),
-                        ),
+
+                          const SizedBox(height: AppSpacing.xl),
+                        ],
+
+                        ServerOverviewDashboard(overview: overview),
                       ],
                     ),
                   ),
@@ -190,49 +172,53 @@ class _RefreshFailureNotice extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Card(
-      color: colors.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.info_outline, color: colors.onErrorContainer),
+    return Semantics(
+      liveRegion: true,
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: colors.errorContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.info_outline, color: colors.onErrorContainer),
 
-                const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.md),
 
-                Expanded(
-                  child: Text(
-                    'Unable to refresh',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: colors.onErrorContainer,
+                  Expanded(
+                    child: Text(
+                      'Unable to refresh',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: colors.onErrorContainer,
+                      ),
                     ),
                   ),
+                ],
+              ),
+
+              const SizedBox(height: AppSpacing.sm),
+
+              Text(
+                'Showing previously loaded server information.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onErrorContainer,
                 ),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            Text(
-              'Showing previously loaded server information.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onErrorContainer,
               ),
-            ),
 
-            const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
 
-            TextButton(
-              onPressed: onRetry,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.onErrorContainer,
+              TextButton(
+                onPressed: onRetry,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.onErrorContainer,
+                ),
+                child: const Text('Retry'),
               ),
-              child: const Text('Retry'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -255,30 +241,33 @@ class _OverviewError extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 40, color: theme.colorScheme.onSurfaceVariant),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 512),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 40, color: theme.colorScheme.onSurfaceVariant),
 
-            const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
 
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
-            ),
-
-            if (onRetry != null) ...[
-              const SizedBox(height: 20),
-
-              FilledButton.tonal(
-                onPressed: onRetry,
-                child: const Text('Retry'),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge,
               ),
+
+              if (onRetry != null) ...[
+                const SizedBox(height: 20),
+
+                FilledButton.tonal(
+                  onPressed: onRetry,
+                  child: const Text('Retry'),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
