@@ -18,6 +18,12 @@ import 'package:beenaround/features/administration/presentation/widgets/server_o
 import 'package:beenaround/features/administration/presentation/widgets/server_overview/server_overview_dashboard.dart';
 import '../../fixtures/admin_overview_fixture.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
+import 'dart:math' as math;
+
+import 'package:beenaround/app/theme/app_theme.dart';
+import 'package:beenaround/features/administration/application/admin_overview_cubit.dart';
+import 'package:beenaround/features/administration/presentation/widgets/server_overview/overview_application_section.dart';
+import 'package:beenaround/features/administration/presentation/widgets/server_overview/overview_users_section.dart';
 
 const adminUser = AuthenticatedUser(
   id: 'admin-1',
@@ -94,29 +100,47 @@ void main() {
   Future<void> pumpNavigationHost(
     WidgetTester tester, {
     ThemeData? theme,
+    ValueNotifier<ThemeMode>? themeMode,
   }) async {
+    final home = Scaffold(
+      body: Builder(
+        builder: (context) {
+          return Center(
+            child: FilledButton(
+              onPressed: () {
+                unawaited(openServerOverview(context));
+              },
+              child: const Text('Open Server Overview'),
+            ),
+          );
+        },
+      ),
+    );
+
+    final Widget application;
+
+    if (themeMode == null) {
+      application = MaterialApp(theme: theme, home: home);
+    } else {
+      application = ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeMode,
+        builder: (context, mode, child) {
+          return MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            home: home,
+          );
+        },
+      );
+    }
+
     await tester.pumpWidget(
       RepositoryProvider<AdministrationRepository>.value(
         value: repository,
         child: BlocProvider<AuthCubit>.value(
           value: authCubit,
-          child: MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              body: Builder(
-                builder: (context) {
-                  return Center(
-                    child: FilledButton(
-                      onPressed: () {
-                        unawaited(openServerOverview(context));
-                      },
-                      child: const Text('Open Server Overview'),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
+          child: application,
         ),
       ),
     );
@@ -1571,5 +1595,346 @@ void main() {
         });
       });
     }
+  });
+  group('Integrated server overview viewport regression', () {
+    const viewportCases = [
+      (name: 'small mobile', size: Size(320, 568), textScale: 1.0),
+      (name: 'standard mobile', size: Size(390, 844), textScale: 1.0),
+      (name: 'mobile landscape', size: Size(844, 390), textScale: 1.0),
+      (name: 'tablet portrait', size: Size(768, 1024), textScale: 1.0),
+      (name: 'tablet landscape', size: Size(1024, 768), textScale: 1.0),
+      (name: 'desktop', size: Size(1440, 900), textScale: 1.0),
+      (name: 'accessible mobile', size: Size(390, 844), textScale: 2.0),
+      (name: 'accessible desktop', size: Size(1440, 900), textScale: 2.0),
+    ];
+
+    void configureViewport(
+      WidgetTester tester, {
+      required Size size,
+      required double textScale,
+    }) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+
+    Future<void> expectReachable(WidgetTester tester, Finder finder) async {
+      expect(finder, findsOneWidget);
+
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+
+      expect(finder.hitTestable(), findsOneWidget);
+
+      expect(tester.takeException(), isNull);
+    }
+
+    void expectDashboardLayout(
+      WidgetTester tester, {
+      required bool twoColumns,
+    }) {
+      final application = tester.getRect(
+        find.byType(OverviewApplicationSection),
+      );
+
+      final users = tester.getRect(find.byType(OverviewUsersSection));
+
+      if (twoColumns) {
+        expect(users.top, closeTo(application.top, 0.1));
+
+        expect(users.left, greaterThan(application.right));
+      } else {
+        expect(users.left, closeTo(application.left, 0.1));
+
+        expect(users.top, greaterThan(application.bottom));
+      }
+    }
+
+    for (final brightness in Brightness.values) {
+      for (final viewport in viewportCases) {
+        testWidgets('${brightness.name} ${viewport.name} '
+            'renders a complete accessible dashboard', (tester) async {
+          configureViewport(
+            tester,
+            size: viewport.size,
+            textScale: viewport.textScale,
+          );
+
+          await pumpNavigationHost(
+            tester,
+            theme: brightness == Brightness.dark
+                ? AppTheme.dark
+                : AppTheme.light,
+          );
+
+          await openPage(tester);
+
+          expect(findDashboard(), findsOneWidget);
+
+          expect(findRegisteredUsersValue('5'), findsOneWidget);
+
+          expect(findRefreshButton().hitTestable(), findsOneWidget);
+
+          expect(repository.getCalls, 1);
+
+          final dashboard = tester.getRect(findDashboard());
+
+          final expectedWidth = math.min(viewport.size.width - 40, 1120.0);
+
+          expect(dashboard.width, closeTo(expectedWidth, 0.1));
+
+          expect(dashboard.center.dx, closeTo(viewport.size.width / 2, 0.1));
+
+          expect(
+            Theme.of(tester.element(findDashboard())).brightness,
+            brightness,
+          );
+
+          expectDashboardLayout(
+            tester,
+            twoColumns: expectedWidth / viewport.textScale >= 900,
+          );
+
+          for (final label in [
+            'SYSTEM HEALTH',
+            'APPLICATION',
+            'USERS & SESSIONS',
+            'TRAVEL RECORDS',
+            'DATABASE',
+            'Expected Revisions',
+          ]) {
+            await expectReachable(tester, find.text(label));
+          }
+
+          expect(findRefreshButton().hitTestable(), findsOneWidget);
+
+          expect(repository.getCalls, 1);
+
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+  group('Dynamic server overview presentation changes', () {
+    void configureDesktopViewport(WidgetTester tester) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+
+    AdminOverviewCubit currentCubit(WidgetTester tester) {
+      return tester.element(findDashboard()).read<AdminOverviewCubit>();
+    }
+
+    void expectSameSnapshot(
+      WidgetTester tester, {
+      required AdminOverviewCubit cubit,
+      required AdminOverview overview,
+    }) {
+      expect(findDashboard(), findsOneWidget);
+
+      expect(currentCubit(tester), same(cubit));
+
+      expect(cubit.state.overview, same(overview));
+
+      expect(findRegisteredUsersValue('5'), findsOneWidget);
+
+      expect(repository.getCalls, 1);
+
+      expect(tester.takeException(), isNull);
+    }
+
+    void expectTwoColumnLayout(WidgetTester tester) {
+      final application = tester.getRect(
+        find.byType(OverviewApplicationSection),
+      );
+
+      final users = tester.getRect(find.byType(OverviewUsersSection));
+
+      expect(users.top, closeTo(application.top, 0.1));
+
+      expect(users.left, greaterThan(application.right));
+    }
+
+    void expectStackedLayout(WidgetTester tester) {
+      final application = tester.getRect(
+        find.byType(OverviewApplicationSection),
+      );
+
+      final users = tester.getRect(find.byType(OverviewUsersSection));
+
+      expect(users.left, closeTo(application.left, 0.1));
+
+      expect(users.top, greaterThan(application.bottom));
+    }
+
+    testWidgets('resizes from desktop to mobile and back without reloading', (
+      tester,
+    ) async {
+      configureDesktopViewport(tester);
+
+      await pumpNavigationHost(tester, theme: AppTheme.dark);
+
+      await openPage(tester);
+
+      final cubit = currentCubit(tester);
+      final overview = cubit.state.overview!;
+
+      expectTwoColumnLayout(tester);
+
+      expect(tester.getSize(findDashboard()).width, closeTo(1120, 0.1));
+
+      tester.view.physicalSize = const Size(390, 844);
+
+      await tester.pumpAndSettle();
+
+      expectStackedLayout(tester);
+
+      expect(tester.getSize(findDashboard()).width, closeTo(350, 0.1));
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+
+      tester.view.physicalSize = const Size(1440, 900);
+
+      await tester.pumpAndSettle();
+
+      expectTwoColumnLayout(tester);
+
+      expect(tester.getSize(findDashboard()).width, closeTo(1120, 0.1));
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+    });
+
+    testWidgets('adapts to orientation changes without reloading', (
+      tester,
+    ) async {
+      configureDesktopViewport(tester);
+
+      tester.view.physicalSize = const Size(390, 844);
+
+      await pumpNavigationHost(tester, theme: AppTheme.dark);
+
+      await openPage(tester);
+
+      final cubit = currentCubit(tester);
+      final overview = cubit.state.overview!;
+
+      tester.view.physicalSize = const Size(844, 390);
+
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(findDashboard()).width, closeTo(804, 0.1));
+
+      expectStackedLayout(tester);
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+
+      await tester.ensureVisible(find.text('Expected Revisions'));
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Expected Revisions').hitTestable(), findsOneWidget);
+
+      tester.view.physicalSize = const Size(390, 844);
+
+      await tester.pumpAndSettle();
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+
+      expect(findRefreshButton().hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('changes theme without replacing the snapshot or cubit', (
+      tester,
+    ) async {
+      configureDesktopViewport(tester);
+
+      final themeMode = ValueNotifier(ThemeMode.dark);
+
+      addTearDown(themeMode.dispose);
+
+      await pumpNavigationHost(tester, themeMode: themeMode);
+
+      await openPage(tester);
+
+      final cubit = currentCubit(tester);
+      final overview = cubit.state.overview!;
+
+      expect(
+        Theme.of(tester.element(findDashboard())).brightness,
+        Brightness.dark,
+      );
+
+      themeMode.value = ThemeMode.light;
+
+      await tester.pumpAndSettle();
+
+      expect(
+        Theme.of(tester.element(findDashboard())).brightness,
+        Brightness.light,
+      );
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+
+      themeMode.value = ThemeMode.dark;
+
+      await tester.pumpAndSettle();
+
+      expect(
+        Theme.of(tester.element(findDashboard())).brightness,
+        Brightness.dark,
+      );
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+    });
+
+    testWidgets('adapts to text scale changes without reloading', (
+      tester,
+    ) async {
+      configureDesktopViewport(tester);
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+
+      await pumpNavigationHost(tester, theme: AppTheme.dark);
+
+      await openPage(tester);
+
+      final cubit = currentCubit(tester);
+      final overview = cubit.state.overview!;
+
+      expectTwoColumnLayout(tester);
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+
+      await tester.pumpAndSettle();
+
+      expectStackedLayout(tester);
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+
+      await tester.ensureVisible(find.text('Expected Revisions'));
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Expected Revisions').hitTestable(), findsOneWidget);
+
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+
+      await tester.pumpAndSettle();
+
+      expectTwoColumnLayout(tester);
+
+      expectSameSnapshot(tester, cubit: cubit, overview: overview);
+    });
   });
 }
