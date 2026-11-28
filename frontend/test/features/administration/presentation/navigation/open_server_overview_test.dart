@@ -124,6 +124,13 @@ void main() {
     expect(find.byType(ServerOverviewPage), findsOneWidget);
   }
 
+  Finder findRefreshButton() {
+    return find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Refresh',
+      description: 'Server Overview refresh button',
+    );
+  }
+
   testWidgets('opens Server Overview for authenticated administrator', (
     tester,
   ) async {
@@ -448,5 +455,369 @@ void main() {
     await tester.pump();
 
     expect(find.text('100'), findsNothing);
+  });
+  testWidgets('manual refresh retains data until updated overview arrives', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    expect(find.text('5'), findsOneWidget);
+    expect(repository.getCalls, 1);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+
+    expect(repository.getCalls, 2);
+    expect(find.text('Registered Users'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    final refreshButton = tester.widget<IconButton>(findRefreshButton());
+
+    expect(refreshButton.onPressed, isNull);
+
+    pending.complete(createAdminOverview(registeredCount: 8));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('5'), findsNothing);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    final updatedRefreshButton = tester.widget<IconButton>(findRefreshButton());
+
+    expect(updatedRefreshButton.onPressed, isNotNull);
+    expect(repository.getCalls, 2);
+  });
+
+  testWidgets('refresh failure retains data and displays warning', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(repository.getCalls, 2);
+    expect(find.text('Registered Users'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+
+    expect(find.text('Unable to refresh'), findsOneWidget);
+
+    expect(
+      find.text('Showing previously loaded server information.'),
+      findsOneWidget,
+    );
+
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    final refreshButton = tester.widget<IconButton>(findRefreshButton());
+
+    expect(refreshButton.onPressed, isNotNull);
+  });
+
+  testWidgets('retry after refresh failure replaces previous data', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unable to refresh'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+
+    expect(repository.getCalls, 3);
+    expect(find.text('Unable to refresh'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    pending.complete(createAdminOverview(registeredCount: 9));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('5'), findsNothing);
+    expect(find.text('9'), findsOneWidget);
+    expect(find.text('Unable to refresh'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('pull-to-refresh loads updated overview', (tester) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    expect(repository.getCalls, 1);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(repository.getCalls, 2);
+    expect(find.text('Registered Users'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+
+    pending.complete(createAdminOverview(registeredCount: 8));
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('5'), findsNothing);
+    expect(find.text('8'), findsOneWidget);
+    expect(repository.getCalls, 2);
+  });
+
+  testWidgets('refresh replaces available data with unavailable values', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    expect(find.text('5'), findsOneWidget);
+
+    final complete = createAdminOverview();
+
+    repository.onGet = () async {
+      return AdminOverview(
+        generatedAt: complete.generatedAt,
+        application: complete.application,
+        health: const AdminHealthOverview(
+          api: AdminApiHealth.operational,
+          database: AdminDatabaseHealth.unavailable,
+        ),
+        database: AdminDatabaseOverview(
+          engine: 'sqlite',
+          sizeBytes: null,
+          migrations: AdminMigrationOverview(
+            status: AdminMigrationStatus.unknown,
+            currentRevisions: null,
+            expectedRevisions: null,
+          ),
+        ),
+        users: null,
+        sessions: null,
+        travelRecords: null,
+      );
+    };
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Registered Users'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('5'), findsNothing);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('Unable to refresh'), findsNothing);
+    expect(repository.getCalls, 2);
+  });
+
+  for (final failure in [
+    AdministrationFailure.unauthorized,
+    AdministrationFailure.forbidden,
+  ]) {
+    testWidgets('refresh $failure removes previously displayed data', (
+      tester,
+    ) async {
+      await pumpNavigationHost(tester);
+      await openPage(tester);
+
+      final pending = Completer<AdminOverview>();
+
+      repository.onGet = () => pending.future;
+
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pump();
+
+      expect(find.text('5'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      pending.completeError(AdministrationException(failure));
+
+      await tester.pumpAndSettle();
+
+      final expectedMessage = failure == AdministrationFailure.unauthorized
+          ? 'no longer authorized'
+          : 'no longer have permission';
+
+      expect(find.textContaining(expectedMessage), findsOneWidget);
+
+      expect(find.text('Registered Users'), findsNothing);
+      expect(find.text('5'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.byTooltip('Refresh'), findsNothing);
+      expect(find.text('Unable to refresh'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(repository.getCalls, 2);
+    });
+  }
+
+  for (final replacementUser in [regularUser, secondAdmin, adminUser]) {
+    testWidgets(
+      'session replacement with ${replacementUser.id} closes refreshing page',
+      (tester) async {
+        await pumpNavigationHost(tester);
+        await openPage(tester);
+
+        final pageContext = tester.element(find.byType(ServerOverviewPage));
+
+        final overviewCubit = pageContext.read<AdminOverviewCubit>();
+
+        final pending = Completer<AdminOverview>();
+
+        repository.onGet = () => pending.future;
+
+        await tester.tap(find.byTooltip('Refresh'));
+        await tester.pump();
+
+        expect(find.text('5'), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+        await authCubit.acceptLogin(LoginResult(user: replacementUser));
+
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ServerOverviewPage), findsNothing);
+        expect(find.text('Registered Users'), findsNothing);
+        expect(find.text('5'), findsNothing);
+        expect(overviewCubit.isClosed, isTrue);
+
+        pending.complete(createAdminOverview(registeredCount: 100));
+
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ServerOverviewPage), findsNothing);
+        expect(find.text('100'), findsNothing);
+        expect(find.text('Open Server Overview'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('logout during refresh removes page and retained data', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+
+    expect(find.text('5'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await authCubit.logout();
+    });
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+    expect(find.text('Registered Users'), findsNothing);
+    expect(find.text('5'), findsNothing);
+
+    pending.complete(createAdminOverview(registeredCount: 100));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+    expect(find.text('100'), findsNothing);
+    expect(find.text('Open Server Overview'), findsOneWidget);
+  });
+
+  testWidgets('pending refresh failure cannot restore closed route', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+
+    expect(find.text('5'), findsOneWidget);
+
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+
+    pending.completeError(
+      const AdministrationException(AdministrationFailure.unavailable),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+    expect(find.text('5'), findsNothing);
+    expect(find.text('Unable to refresh'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('navigating back during refresh discards pending response', (
+    tester,
+  ) async {
+    await pumpNavigationHost(tester);
+    await openPage(tester);
+
+    final pageContext = tester.element(find.byType(ServerOverviewPage));
+
+    final overviewCubit = pageContext.read<AdminOverviewCubit>();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+
+    expect(find.text('5'), findsOneWidget);
+    expect(overviewCubit.isClosed, isFalse);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+    expect(overviewCubit.isClosed, isTrue);
+
+    pending.complete(createAdminOverview(registeredCount: 100));
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ServerOverviewPage), findsNothing);
+    expect(find.text('100'), findsNothing);
+    expect(find.text('Open Server Overview'), findsOneWidget);
   });
 }

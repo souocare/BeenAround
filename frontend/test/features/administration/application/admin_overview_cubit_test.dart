@@ -69,6 +69,31 @@ class FakeSessionRepository implements SessionRepository {
   Future<void> logout({String? refreshToken}) async {}
 }
 
+AdminOverview createPartialOverview() {
+  final complete = createAdminOverview();
+
+  return AdminOverview(
+    generatedAt: complete.generatedAt,
+    application: complete.application,
+    health: const AdminHealthOverview(
+      api: AdminApiHealth.operational,
+      database: AdminDatabaseHealth.unavailable,
+    ),
+    database: AdminDatabaseOverview(
+      engine: 'sqlite',
+      sizeBytes: null,
+      migrations: AdminMigrationOverview(
+        status: AdminMigrationStatus.unknown,
+        currentRevisions: null,
+        expectedRevisions: null,
+      ),
+    ),
+    users: null,
+    sessions: null,
+    travelRecords: null,
+  );
+}
+
 void main() {
   late FakeAdministrationRepository repository;
   late AuthCubit authCubit;
@@ -96,11 +121,26 @@ void main() {
     await authCubit.close();
   });
 
+  Future<AdminOverview> loadInitialOverview({int registeredCount = 5}) async {
+    final overview = createAdminOverview(registeredCount: registeredCount);
+
+    repository.onGet = () async => overview;
+
+    await cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview, same(overview));
+
+    return overview;
+  }
+
   test('starts without administrative data', () {
     expect(cubit.state.phase, AdminOverviewPhase.initial);
     expect(cubit.state.overview, isNull);
     expect(cubit.state.failure, isNull);
     expect(cubit.state.isReady, isFalse);
+    expect(cubit.state.hasOverview, isFalse);
+    expect(cubit.state.isBusy, isFalse);
   });
 
   test('administrator loads overview successfully', () async {
@@ -113,34 +153,15 @@ void main() {
     expect(repository.getCalls, 1);
     expect(cubit.state.phase, AdminOverviewPhase.ready);
     expect(cubit.state.isReady, isTrue);
+    expect(cubit.state.hasOverview, isTrue);
+    expect(cubit.state.isBusy, isFalse);
     expect(cubit.state.overview, same(overview));
     expect(cubit.state.overview?.users?.registeredCount, 5);
     expect(cubit.state.failure, isNull);
   });
 
   test('accepts partial overview when database is unavailable', () async {
-    final complete = createAdminOverview();
-
-    final partial = AdminOverview(
-      generatedAt: complete.generatedAt,
-      application: complete.application,
-      health: const AdminHealthOverview(
-        api: AdminApiHealth.operational,
-        database: AdminDatabaseHealth.unavailable,
-      ),
-      database: AdminDatabaseOverview(
-        engine: 'sqlite',
-        sizeBytes: null,
-        migrations: AdminMigrationOverview(
-          status: AdminMigrationStatus.unknown,
-          currentRevisions: null,
-          expectedRevisions: null,
-        ),
-      ),
-      users: null,
-      sessions: null,
-      travelRecords: null,
-    );
+    final partial = createPartialOverview();
 
     repository.onGet = () async => partial;
 
@@ -169,6 +190,8 @@ void main() {
     expect(cubit.state.phase, AdminOverviewPhase.loading);
     expect(cubit.state.overview, isNull);
     expect(cubit.state.isLoading, isTrue);
+    expect(cubit.state.isBusy, isTrue);
+    expect(cubit.state.hasOverview, isFalse);
 
     pending.complete(createAdminOverview(registeredCount: 3));
 
@@ -224,6 +247,7 @@ void main() {
     expect(cubit.state.phase, AdminOverviewPhase.failure);
     expect(cubit.state.failure, AdministrationFailure.unavailable);
     expect(cubit.state.overview, isNull);
+    expect(cubit.state.hasOverview, isFalse);
   });
 
   test('unexpected exception becomes unexpected failure', () async {
@@ -318,14 +342,8 @@ void main() {
     expect(repository.getCalls, 1);
   });
 
-  test('refresh removes previously loaded data immediately', () async {
-    repository.onGet = () async {
-      return createAdminOverview(registeredCount: 5);
-    };
-
-    await cubit.loadOverview();
-
-    expect(cubit.state.overview?.users?.registeredCount, 5);
+  test('refresh retains previous data until completion', () async {
+    final previous = await loadInitialOverview();
 
     final pending = Completer<AdminOverview>();
 
@@ -333,18 +351,187 @@ void main() {
 
     final refresh = cubit.loadOverview();
 
-    expect(cubit.state.phase, AdminOverviewPhase.loading);
+    expect(cubit.state.phase, AdminOverviewPhase.refreshing);
+    expect(cubit.state.overview, same(previous));
+    expect(cubit.state.hasOverview, isTrue);
+    expect(cubit.state.isRefreshing, isTrue);
+    expect(cubit.state.isBusy, isTrue);
+    expect(cubit.state.isLoading, isFalse);
+    expect(cubit.state.isReady, isFalse);
+    expect(cubit.state.failure, isNull);
 
-    // Previously confirmed information must not remain in state.
-    expect(cubit.state.overview, isNull);
+    final updated = createAdminOverview(registeredCount: 6);
 
-    pending.complete(createAdminOverview(registeredCount: 6));
+    pending.complete(updated);
 
     await refresh;
 
     expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview, same(updated));
     expect(cubit.state.overview?.users?.registeredCount, 6);
+    expect(cubit.state.isBusy, isFalse);
   });
+
+  test('prevents concurrent refresh requests', () async {
+    final previous = await loadInitialOverview();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final firstRefresh = cubit.loadOverview();
+    final secondRefresh = cubit.loadOverview();
+
+    expect(repository.getCalls, 2);
+    expect(cubit.state.phase, AdminOverviewPhase.refreshing);
+    expect(cubit.state.overview, same(previous));
+
+    pending.complete(createAdminOverview(registeredCount: 8));
+
+    await Future.wait([firstRefresh, secondRefresh]);
+
+    expect(repository.getCalls, 2);
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview?.users?.registeredCount, 8);
+  });
+
+  for (final failure in [
+    AdministrationFailure.unavailable,
+    AdministrationFailure.unexpected,
+  ]) {
+    test('refresh $failure retains previous overview', () async {
+      final previous = await loadInitialOverview();
+
+      repository.onGet = () async {
+        throw AdministrationException(failure);
+      };
+
+      await cubit.loadOverview();
+
+      expect(cubit.state.phase, AdminOverviewPhase.refreshFailure);
+      expect(cubit.state.overview, same(previous));
+      expect(cubit.state.failure, failure);
+      expect(cubit.state.hasOverview, isTrue);
+      expect(cubit.state.hasRefreshFailure, isTrue);
+      expect(cubit.state.isReady, isFalse);
+      expect(cubit.state.isBusy, isFalse);
+      expect(cubit.state.isAccessDenied, isFalse);
+    });
+  }
+
+  test('unexpected refresh exception retains previous overview', () async {
+    final previous = await loadInitialOverview();
+
+    repository.onGet = () async {
+      throw StateError('Unexpected repository failure.');
+    };
+
+    await cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.refreshFailure);
+    expect(cubit.state.overview, same(previous));
+    expect(cubit.state.failure, AdministrationFailure.unexpected);
+  });
+
+  test('can retry after a refresh failure', () async {
+    final previous = await loadInitialOverview();
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.refreshFailure);
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final retry = cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.refreshing);
+    expect(cubit.state.overview, same(previous));
+    expect(cubit.state.failure, isNull);
+    expect(cubit.state.hasRefreshFailure, isFalse);
+
+    final updated = createAdminOverview(registeredCount: 9);
+
+    pending.complete(updated);
+
+    await retry;
+
+    expect(repository.getCalls, 3);
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview, same(updated));
+    expect(cubit.state.failure, isNull);
+  });
+
+  test('repeated refresh failures retain the same snapshot', () async {
+    final previous = await loadInitialOverview();
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await cubit.loadOverview();
+    await cubit.loadOverview();
+
+    expect(repository.getCalls, 3);
+    expect(cubit.state.phase, AdminOverviewPhase.refreshFailure);
+    expect(cubit.state.overview, same(previous));
+  });
+
+  test('partial refresh replaces the entire previous snapshot', () async {
+    await loadInitialOverview();
+
+    final partial = createPartialOverview();
+
+    repository.onGet = () async => partial;
+
+    await cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview, same(partial));
+    expect(cubit.state.overview?.users, isNull);
+    expect(cubit.state.overview?.sessions, isNull);
+    expect(cubit.state.overview?.travelRecords, isNull);
+    expect(cubit.state.overview?.database.sizeBytes, isNull);
+    expect(
+      cubit.state.overview?.health.database,
+      AdminDatabaseHealth.unavailable,
+    );
+  });
+
+  for (final failure in [
+    AdministrationFailure.unauthorized,
+    AdministrationFailure.forbidden,
+  ]) {
+    test('refresh $failure discards previous overview', () async {
+      await loadInitialOverview();
+
+      repository.onGet = () async {
+        throw AdministrationException(failure);
+      };
+
+      await cubit.loadOverview();
+
+      final expectedPhase = failure == AdministrationFailure.unauthorized
+          ? AdminOverviewPhase.unauthorized
+          : AdminOverviewPhase.forbidden;
+
+      expect(cubit.state.phase, expectedPhase);
+      expect(cubit.state.overview, isNull);
+      expect(cubit.state.failure, failure);
+      expect(cubit.state.hasOverview, isFalse);
+      expect(cubit.state.isAccessDenied, isTrue);
+
+      await cubit.loadOverview();
+
+      expect(repository.getCalls, 2);
+      expect(cubit.state.overview, isNull);
+    });
+  }
 
   test(
     'logout-like session replacement invalidates pending response',
@@ -357,7 +544,6 @@ void main() {
 
       expect(cubit.state.phase, AdminOverviewPhase.loading);
 
-      // A regular user authenticates while the admin request is pending.
       await authCubit.acceptLogin(const LoginResult(user: regularUser));
 
       await Future<void>.delayed(Duration.zero);
@@ -440,9 +626,92 @@ void main() {
 
     await pendingRequest;
 
-    // The old response must not overwrite the new session's data.
     expect(cubit.state.phase, AdminOverviewPhase.ready);
     expect(cubit.state.overview?.users?.registeredCount, 7);
+  });
+
+  for (final replacementUser in [regularUser, secondAdmin, adminUser]) {
+    test(
+      'session replacement with ${replacementUser.id} clears refreshing data',
+      () async {
+        await loadInitialOverview();
+
+        final pending = Completer<AdminOverview>();
+
+        repository.onGet = () => pending.future;
+
+        final refresh = cubit.loadOverview();
+
+        expect(cubit.state.phase, AdminOverviewPhase.refreshing);
+        expect(cubit.state.hasOverview, isTrue);
+
+        await authCubit.acceptLogin(LoginResult(user: replacementUser));
+
+        await Future<void>.delayed(Duration.zero);
+
+        expect(cubit.state.phase, AdminOverviewPhase.initial);
+        expect(cubit.state.overview, isNull);
+        expect(cubit.state.hasOverview, isFalse);
+
+        pending.complete(createAdminOverview(registeredCount: 100));
+
+        await refresh;
+
+        expect(cubit.state.phase, AdminOverviewPhase.initial);
+        expect(cubit.state.overview, isNull);
+      },
+    );
+  }
+
+  test('old refresh failure cannot restore previous session data', () async {
+    await loadInitialOverview();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final refresh = cubit.loadOverview();
+
+    await authCubit.acceptLogin(const LoginResult(user: secondAdmin));
+
+    await Future<void>.delayed(Duration.zero);
+
+    final updated = createAdminOverview(registeredCount: 7);
+
+    repository.onGet = () async => updated;
+
+    await cubit.loadOverview();
+
+    pending.completeError(
+      const AdministrationException(AdministrationFailure.unavailable),
+    );
+
+    await refresh;
+
+    expect(cubit.state.phase, AdminOverviewPhase.ready);
+    expect(cubit.state.overview, same(updated));
+    expect(cubit.state.failure, isNull);
+  });
+
+  test('session replacement clears retained refresh failure data', () async {
+    await loadInitialOverview();
+
+    repository.onGet = () async {
+      throw const AdministrationException(AdministrationFailure.unavailable);
+    };
+
+    await cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.refreshFailure);
+    expect(cubit.state.hasOverview, isTrue);
+
+    await authCubit.acceptLogin(const LoginResult(user: regularUser));
+
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state.phase, AdminOverviewPhase.initial);
+    expect(cubit.state.overview, isNull);
+    expect(cubit.state.failure, isNull);
   });
 
   test('closed Cubit ignores pending response', () async {
@@ -457,6 +726,26 @@ void main() {
     pending.complete(createAdminOverview(registeredCount: 5));
 
     await loading;
+
+    expect(cubit.isClosed, isTrue);
+  });
+
+  test('closed Cubit ignores pending refresh failure', () async {
+    await loadInitialOverview();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final refresh = cubit.loadOverview();
+
+    await cubit.close();
+
+    pending.completeError(
+      const AdministrationException(AdministrationFailure.unavailable),
+    );
+
+    await refresh;
 
     expect(cubit.isClosed, isTrue);
   });
@@ -480,5 +769,52 @@ void main() {
 
     expect(cubit.state.phase, AdminOverviewPhase.initial);
     expect(cubit.state.overview, isNull);
+  });
+
+  test('clear discards retained data during refresh', () async {
+    await loadInitialOverview();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final refresh = cubit.loadOverview();
+
+    expect(cubit.state.phase, AdminOverviewPhase.refreshing);
+    expect(cubit.state.hasOverview, isTrue);
+
+    cubit.clear();
+
+    expect(cubit.state.phase, AdminOverviewPhase.initial);
+    expect(cubit.state.overview, isNull);
+
+    pending.complete(createAdminOverview(registeredCount: 100));
+
+    await refresh;
+
+    expect(cubit.state.phase, AdminOverviewPhase.initial);
+    expect(cubit.state.overview, isNull);
+  });
+
+  test('clear prevents failed refresh from restoring retained data', () async {
+    await loadInitialOverview();
+
+    final pending = Completer<AdminOverview>();
+
+    repository.onGet = () => pending.future;
+
+    final refresh = cubit.loadOverview();
+
+    cubit.clear();
+
+    pending.completeError(
+      const AdministrationException(AdministrationFailure.unavailable),
+    );
+
+    await refresh;
+
+    expect(cubit.state.phase, AdminOverviewPhase.initial);
+    expect(cubit.state.overview, isNull);
+    expect(cubit.state.failure, isNull);
   });
 }

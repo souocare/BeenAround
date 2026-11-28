@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../application/admin_overview_cubit.dart';
 import '../../application/admin_overview_state.dart';
+import '../../domain/admin_overview.dart';
 import '../../domain/administration_failure.dart';
 
 /// Displays aggregate information for the current administrator.
@@ -14,103 +15,154 @@ class ServerOverviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return BlocBuilder<AdminOverviewCubit, AdminOverviewState>(
+      builder: (context, state) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Server Overview'),
+            actions: [
+              if (state.hasOverview)
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: state.isBusy
+                      ? null
+                      : () {
+                          context.read<AdminOverviewCubit>().loadOverview();
+                        },
+                  icon: const Icon(Icons.refresh),
+                ),
+            ],
+          ),
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: _buildBody(context, state),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBody(BuildContext context, AdminOverviewState state) {
+    switch (state.phase) {
+      case AdminOverviewPhase.initial:
+      case AdminOverviewPhase.loading:
+        return const Center(child: CircularProgressIndicator());
+
+      case AdminOverviewPhase.ready:
+      case AdminOverviewPhase.refreshing:
+      case AdminOverviewPhase.refreshFailure:
+        final overview = state.overview;
+
+        if (overview == null) {
+          return const _OverviewError(
+            message: 'Unable to load server information.',
+          );
+        }
+
+        return _buildOverview(context, state, overview);
+
+      case AdminOverviewPhase.unauthorized:
+        return const _OverviewError(
+          icon: Icons.lock_outline,
+          message:
+              'Your session is no longer authorized to '
+              'access server administration.',
+        );
+
+      case AdminOverviewPhase.forbidden:
+        return const _OverviewError(
+          icon: Icons.admin_panel_settings_outlined,
+          message:
+              'You no longer have permission to '
+              'access server administration.',
+        );
+
+      case AdminOverviewPhase.failure:
+        return _OverviewError(
+          message: _failureMessage(state.failure),
+          onRetry: () {
+            context.read<AdminOverviewCubit>().loadOverview();
+          },
+        );
+    }
+  }
+
+  Widget _buildOverview(
+    BuildContext context,
+    AdminOverviewState state,
+    AdminOverview overview,
+  ) {
     final theme = Theme.of(context);
+    final cubit = context.read<AdminOverviewCubit>();
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Server Overview')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: BlocBuilder<AdminOverviewCubit, AdminOverviewState>(
-              builder: (context, state) {
-                switch (state.phase) {
-                  case AdminOverviewPhase.initial:
-                  case AdminOverviewPhase.loading:
-                    return const Center(child: CircularProgressIndicator());
+    return Column(
+      children: [
+        if (state.isRefreshing)
+          const LinearProgressIndicator(
+            semanticsLabel: 'Refreshing server information',
+          ),
 
-                  case AdminOverviewPhase.ready:
-                    final overview = state.overview;
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: cubit.loadOverview,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              children: [
+                if (state.hasRefreshFailure) ...[
+                  _RefreshFailureNotice(
+                    onRetry: () {
+                      cubit.loadOverview();
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                ],
 
-                    if (overview == null) {
-                      return const _OverviewError(
-                        message: 'Unable to load server information.',
-                      );
-                    }
+                Text(
+                  'OVERVIEW',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.1,
+                  ),
+                ),
 
-                    return ListView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 24,
-                      ),
+                const SizedBox(height: 12),
+
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'OVERVIEW',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.1,
-                          ),
+                          'Registered Users',
+                          style: theme.textTheme.titleMedium,
                         ),
 
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
 
-                        Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Registered Users',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-
-                                const SizedBox(height: 16),
-
-                                Text(
-                                  overview.users?.registeredCount.toString() ??
-                                      'Unavailable',
-                                  style: theme.textTheme.headlineLarge
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                              ],
-                            ),
+                        Text(
+                          overview.users?.registeredCount.toString() ??
+                              'Unavailable',
+                          style: theme.textTheme.headlineLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
-                    );
-
-                  case AdminOverviewPhase.unauthorized:
-                    return const _OverviewError(
-                      icon: Icons.lock_outline,
-                      message:
-                          'Your session is no longer authorized to '
-                          'access server administration.',
-                    );
-
-                  case AdminOverviewPhase.forbidden:
-                    return const _OverviewError(
-                      icon: Icons.admin_panel_settings_outlined,
-                      message:
-                          'You no longer have permission to '
-                          'access server administration.',
-                    );
-
-                  case AdminOverviewPhase.failure:
-                    return _OverviewError(
-                      message: _failureMessage(state.failure),
-                      onRetry: () {
-                        context.read<AdminOverviewCubit>().loadOverview();
-                      },
-                    );
-                }
-              },
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 
@@ -125,6 +177,65 @@ class ServerOverviewPage extends StatelessWidget {
       case null:
         return 'Unable to load server information.';
     }
+  }
+}
+
+class _RefreshFailureNotice extends StatelessWidget {
+  const _RefreshFailureNotice({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Card(
+      color: colors.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.info_outline, color: colors.onErrorContainer),
+
+                const SizedBox(width: 12),
+
+                Expanded(
+                  child: Text(
+                    'Unable to refresh',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 8),
+
+            Text(
+              'Showing previously loaded server information.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onErrorContainer,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.onErrorContainer,
+              ),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../auth/application/auth_cubit.dart';
 import '../../auth/application/auth_state.dart';
+import '../domain/admin_overview.dart';
 import '../domain/administration_failure.dart';
 import '../domain/administration_repository.dart';
 import 'admin_overview_state.dart';
@@ -12,6 +13,9 @@ import 'admin_overview_state.dart';
 ///
 /// Administrative data is never reused across authentication sessions.
 /// Every completed request is checked against the session that started it.
+///
+/// Previously confirmed data may be retained during a refresh, provided
+/// the current authenticated administrator session remains valid.
 class AdminOverviewCubit extends Cubit<AdminOverviewState> {
   AdminOverviewCubit({
     required AdministrationRepository repository,
@@ -110,7 +114,10 @@ class AdminOverviewCubit extends Cubit<AdminOverviewState> {
     emit(const AdminOverviewState());
   }
 
-  /// Loads the overview for the current authenticated administrator.
+  /// Loads or refreshes the overview for the current administrator.
+  ///
+  /// Refreshes retain the last confirmed overview for the current session.
+  /// Authorization failures always discard previously loaded information.
   Future<void> loadOverview() async {
     if (!_hasValidAdministrationSession()) {
       return;
@@ -130,10 +137,20 @@ class AdminOverviewCubit extends Cubit<AdminOverviewState> {
     final sessionGeneration = _authCubit.sessionGeneration;
     final requestGeneration = ++_requestGeneration;
 
+    final previousOverview = state.hasOverview ? state.overview : null;
+
     _operationInProgress = true;
 
-    // Never retain administrative data while refreshing.
-    emit(const AdminOverviewState(phase: AdminOverviewPhase.loading));
+    if (previousOverview == null) {
+      emit(const AdminOverviewState(phase: AdminOverviewPhase.loading));
+    } else {
+      emit(
+        AdminOverviewState(
+          phase: AdminOverviewPhase.refreshing,
+          overview: previousOverview,
+        ),
+      );
+    }
 
     try {
       final overview = await _repository.getOverview();
@@ -158,32 +175,7 @@ class AdminOverviewCubit extends Cubit<AdminOverviewState> {
         return;
       }
 
-      switch (error.failure) {
-        case AdministrationFailure.unauthorized:
-          emit(
-            const AdminOverviewState(
-              phase: AdminOverviewPhase.unauthorized,
-              failure: AdministrationFailure.unauthorized,
-            ),
-          );
-
-        case AdministrationFailure.forbidden:
-          emit(
-            const AdminOverviewState(
-              phase: AdminOverviewPhase.forbidden,
-              failure: AdministrationFailure.forbidden,
-            ),
-          );
-
-        case AdministrationFailure.unavailable:
-        case AdministrationFailure.unexpected:
-          emit(
-            AdminOverviewState(
-              phase: AdminOverviewPhase.failure,
-              failure: error.failure,
-            ),
-          );
-      }
+      _emitFailure(failure: error.failure, previousOverview: previousOverview);
     } catch (_) {
       if (!_isCurrent(
         requestGeneration: requestGeneration,
@@ -193,16 +185,53 @@ class AdminOverviewCubit extends Cubit<AdminOverviewState> {
         return;
       }
 
-      emit(
-        const AdminOverviewState(
-          phase: AdminOverviewPhase.failure,
-          failure: AdministrationFailure.unexpected,
-        ),
+      _emitFailure(
+        failure: AdministrationFailure.unexpected,
+        previousOverview: previousOverview,
       );
     } finally {
       if (requestGeneration == _requestGeneration) {
         _operationInProgress = false;
       }
+    }
+  }
+
+  /// Handles failures after the request's session has been validated.
+  ///
+  /// Authorization failures discard all data. Recoverable refresh failures
+  /// retain the last confirmed overview from the current session.
+  void _emitFailure({
+    required AdministrationFailure failure,
+    required AdminOverview? previousOverview,
+  }) {
+    switch (failure) {
+      case AdministrationFailure.unauthorized:
+        emit(
+          const AdminOverviewState(
+            phase: AdminOverviewPhase.unauthorized,
+            failure: AdministrationFailure.unauthorized,
+          ),
+        );
+
+      case AdministrationFailure.forbidden:
+        emit(
+          const AdminOverviewState(
+            phase: AdminOverviewPhase.forbidden,
+            failure: AdministrationFailure.forbidden,
+          ),
+        );
+
+      case AdministrationFailure.unavailable:
+      case AdministrationFailure.unexpected:
+        emit(
+          AdminOverviewState(
+            phase: previousOverview == null
+                ? AdminOverviewPhase.failure
+                : AdminOverviewPhase.refreshFailure,
+            overview: previousOverview,
+            failure: failure,
+          ),
+        );
     }
   }
 
