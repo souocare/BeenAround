@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_tokens.dart';
 
 /// Groups related server overview information under a section heading.
@@ -22,6 +23,10 @@ class OverviewSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    final headingColor = theme.brightness == Brightness.dark
+        ? AppColors.darkAccentText
+        : AppColors.lightAccentText;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -30,7 +35,7 @@ class OverviewSection extends StatelessWidget {
           child: Text(
             title.toUpperCase(),
             style: theme.textTheme.labelLarge?.copyWith(
-              color: colors.primary,
+              color: headingColor,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.1,
             ),

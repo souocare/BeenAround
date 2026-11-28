@@ -23,14 +23,14 @@ class OverviewStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     final foregroundColor = switch (tone) {
       OverviewStatusTone.positive =>
-        theme.brightness == Brightness.dark
-            ? AppColors.darkSuccess
-            : AppColors.lightSuccess,
+        isDark ? AppColors.darkSuccess : AppColors.lightSuccess,
 
-      OverviewStatusTone.warning => colors.tertiary,
+      OverviewStatusTone.warning =>
+        isDark ? AppColors.darkWarning : AppColors.lightWarning,
 
       OverviewStatusTone.negative => colors.error,
 

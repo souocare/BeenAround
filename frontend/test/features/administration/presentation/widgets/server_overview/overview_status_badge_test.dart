@@ -75,7 +75,9 @@ void main() {
       expect(icon.color, expectedColor);
     });
 
-    testWidgets('uses theme warning color in $brightness mode', (tester) async {
+    testWidgets('uses semantic warning color in $brightness mode', (
+      tester,
+    ) async {
       await pumpBadge(
         tester,
         tone: OverviewStatusTone.warning,
@@ -89,7 +91,12 @@ void main() {
         find.byIcon(Icons.warning_amber_rounded),
       );
 
-      expect(icon.color, Theme.of(context).colorScheme.tertiary);
+      expect(
+        icon.color,
+        brightness == Brightness.dark
+            ? AppColors.darkWarning
+            : AppColors.lightWarning,
+      );
     });
 
     testWidgets('uses theme error color in $brightness mode', (tester) async {

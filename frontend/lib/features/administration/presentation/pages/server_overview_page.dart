@@ -330,6 +330,10 @@ class _OverviewError extends StatelessWidget {
 
                 FilledButton.tonal(
                   onPressed: onRetry,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.secondaryContainer,
+                    foregroundColor: theme.colorScheme.onSecondaryContainer,
+                  ),
                   child: const Text('Retry'),
                 ),
               ],

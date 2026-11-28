@@ -52,6 +52,8 @@ class OverviewInformationRow extends StatelessWidget {
   /// Allows technical values, such as migration revisions, to be copied.
   final bool selectable;
 
+  static const _minimumInteractiveHeight = 48.0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -78,7 +80,11 @@ class OverviewInformationRow extends StatelessWidget {
           final alignment = useStackedLayout ? TextAlign.start : TextAlign.end;
 
           final valueWidget = selectable
-              ? SelectableText(value, textAlign: alignment, style: valueStyle)
+              ? _buildSelectableValue(
+                  context,
+                  style: valueStyle,
+                  alignment: alignment,
+                )
               : Text(value, textAlign: alignment, style: valueStyle);
 
           if (useStackedLayout) {
@@ -117,6 +123,37 @@ class OverviewInformationRow extends StatelessWidget {
       excludeSemantics: true,
       label: '$label, $value',
       child: content,
+    );
+  }
+
+  Widget _buildSelectableValue(
+    BuildContext context, {
+    required TextStyle? style,
+    required TextAlign alignment,
+  }) {
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+
+    final painter = TextPainter(
+      text: TextSpan(text: 'Ag', style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+
+    final lineHeight = painter.preferredLineHeight;
+
+    painter.dispose();
+
+    final minimumLines = (_minimumInteractiveHeight / lineHeight)
+        .ceil()
+        .clamp(1, 48)
+        .toInt();
+
+    return SelectableText(
+      value,
+      textAlign: alignment,
+      style: style,
+      minLines: minimumLines,
+      maxLines: null,
     );
   }
 }

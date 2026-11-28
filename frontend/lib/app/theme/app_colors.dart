@@ -31,9 +31,17 @@ abstract final class AppColors {
   static const Color lightTextSecondary = Color(0xFF68656D);
   static const Color lightOutline = Color(0xFFDDD9D7);
 
+  // Accessible accent text colors.
+  static const Color darkAccentText = Color(0xFFF05A55);
+  static const Color lightAccentText = lightPrimary;
+
   // Semantic success colors.
   static const Color darkSuccess = Color(0xFF69C59B);
   static const Color lightSuccess = Color(0xFF237A55);
+
+  // Semantic warning colors.
+  static const Color darkWarning = tertiary;
+  static const Color lightWarning = Color(0xFF9C4D00);
 
   static const Color darkSurfaceRecessed = Color(0xFF0B0C11);
   static const Color lightSurfaceRecessed = Color(0xFFF1EFED);
