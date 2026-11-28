@@ -1,63 +1,40 @@
 """Integration tests for administrator-only API endpoints."""
 
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
+from uuid import UUID
 
 import pytest
-from app.services.auth_sessions import AuthSessionService
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.access_tokens import AccessTokenService
+from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password, verify_password
 from app.db.base import Base
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
+from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
-from uuid import UUID
-
-from app.models.auth_session import AuthSession, AuthSessionType
+from app.schemas.admin import AdminUserCreateRequest, AdminUserPasswordResetRequest
+from app.services.auth_sessions import AuthSessionService
 from app.services.user_administration import (
-    AdminSelfDeactivationError,
     InvalidActingAdministratorError,
+    InvalidActingAdministratorSessionError,
     LastActiveAdministratorError,
+    create_admin_user,
+    reset_admin_user_password,
+    revoke_admin_user_sessions,
     set_admin_user_active,
-)
-
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
-
-from app.services.user_administration import (
-    AdminSelfDeactivationError,
-    InvalidActingAdministratorError,
-    LastActiveAdministratorError,
-    set_admin_user_active,
-)
-from app.services.user_administration import (
-    AdminSelfDemotionError,
-    InvalidActingAdministratorError,
-    LastActiveAdministratorError,
     set_admin_user_privileges,
 )
-from app.schemas.admin import AdminUserPasswordResetRequest
-
-from app.services.user_administration import (
-    InvalidActingAdministratorSessionError,
-    reset_admin_user_password,
-)
-from app.services.user_administration import (
-    InvalidActingAdministratorSessionError,
-    revoke_admin_user_sessions,
-    create_admin_user,
-)
-from app.schemas.admin import AdminUserCreateRequest
-
 
 ADMIN_OVERVIEW_URL = "/api/v1/admin/overview"
 ADMIN_USERS_URL = "/api/v1/admin/users"
@@ -1546,18 +1523,20 @@ def test_deactivation_rolls_back_if_session_revocation_fails(
         fail_revocation,
     )
 
-    with Session(engine) as session:
-        with pytest.raises(
+    with (
+        Session(engine) as session,
+        pytest.raises(
             RuntimeError,
             match="Simulated session revocation failure",
-        ):
-            set_admin_user_active(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-                is_active=False,
-            )
+        ),
+    ):
+        set_admin_user_active(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+            is_active=False,
+        )
 
     with Session(engine) as session:
         target = session.get(User, target_id)
@@ -2193,18 +2172,20 @@ def test_admin_password_reset_rolls_back_if_revocation_fails(
         new_password="new-password-that-must-rollback",
     )
 
-    with Session(engine) as session:
-        with pytest.raises(
+    with (
+        Session(engine) as session,
+        pytest.raises(
             RuntimeError,
             match="Simulated session revocation failure",
-        ):
-            reset_admin_user_password(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-                data=data,
-            )
+        ),
+    ):
+        reset_admin_user_password(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+            data=data,
+        )
 
     with Session(engine) as session:
         target = session.get(User, target_id)
@@ -2247,19 +2228,21 @@ def test_admin_password_reset_rejects_revoked_acting_session(
             session_id=auth_session_id,
         )
 
-    with Session(engine) as session:
-        with pytest.raises(
+    with (
+        Session(engine) as session,
+        pytest.raises(
             InvalidActingAdministratorSessionError,
-        ):
-            reset_admin_user_password(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-                data=AdminUserPasswordResetRequest(
-                    new_password="another-secure-password-456",
-                ),
-            )
+        ),
+    ):
+        reset_admin_user_password(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+            data=AdminUserPasswordResetRequest(
+                new_password="another-secure-password-456",
+            ),
+        )
 
     with Session(engine) as session:
         target = session.get(User, target_id)
@@ -2600,16 +2583,18 @@ def test_admin_session_revocation_rejects_revoked_acting_session(
             session_id=auth_session_id,
         )
 
-    with Session(engine) as session:
-        with pytest.raises(
+    with (
+        Session(engine) as session,
+        pytest.raises(
             InvalidActingAdministratorSessionError,
-        ):
-            revoke_admin_user_sessions(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-            )
+        ),
+    ):
+        revoke_admin_user_sessions(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+        )
 
 
 def test_revoked_administrator_session_cannot_create_user(
@@ -2631,17 +2616,16 @@ def test_revoked_administrator_session_cannot_create_user(
             idle_expire_days=30,
         ).revoke(session_id=auth_session_id)
 
-    with Session(engine) as session:
-        with pytest.raises(InvalidActingAdministratorSessionError):
-            create_admin_user(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                data=AdminUserCreateRequest(
-                    username="shouldnotexist",
-                    password=TEST_PASSWORD,
-                ),
-            )
+    with Session(engine) as session, pytest.raises(InvalidActingAdministratorSessionError):
+        create_admin_user(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            data=AdminUserCreateRequest(
+                username="shouldnotexist",
+                password=TEST_PASSWORD,
+            ),
+        )
 
     with Session(engine) as session:
         assert session.scalar(select(User).where(User.username == "shouldnotexist")) is None
@@ -2667,15 +2651,14 @@ def test_revoked_administrator_session_cannot_deactivate_user(
             idle_expire_days=30,
         ).revoke(session_id=auth_session_id)
 
-    with Session(engine) as session:
-        with pytest.raises(InvalidActingAdministratorSessionError):
-            set_admin_user_active(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-                is_active=False,
-            )
+    with Session(engine) as session, pytest.raises(InvalidActingAdministratorSessionError):
+        set_admin_user_active(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+            is_active=False,
+        )
 
     with Session(engine) as session:
         target = session.get(User, target_id)
@@ -2704,21 +2687,21 @@ def test_revoked_administrator_session_cannot_promote_user(
             idle_expire_days=30,
         ).revoke(session_id=auth_session_id)
 
-    with Session(engine) as session:
-        with pytest.raises(InvalidActingAdministratorSessionError):
-            set_admin_user_privileges(
-                session=session,
-                administrator_id=admin_id,
-                auth_session_id=auth_session_id,
-                target_user_id=target_id,
-                is_admin=True,
-            )
+    with Session(engine) as session, pytest.raises(InvalidActingAdministratorSessionError):
+        set_admin_user_privileges(
+            session=session,
+            administrator_id=admin_id,
+            auth_session_id=auth_session_id,
+            target_user_id=target_id,
+            is_admin=True,
+        )
 
     with Session(engine) as session:
         target = session.get(User, target_id)
 
         assert target is not None
         assert target.is_admin is False
+
 
 def test_mobile_admin_can_revoke_sessions_without_origin_or_web_cookie(
     admin_client: tuple[TestClient, Engine, Settings],

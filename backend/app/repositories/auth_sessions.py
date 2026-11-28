@@ -121,7 +121,7 @@ class AuthSessionRepository:
         user_id: UUID,
         now: datetime,
     ) -> int:
-        """Revoke all non-revoked sessions belonging to a user.
+        """Revoke every non-revoked session belonging to a user.
 
         Includes both Web and Mobile sessions.
 
