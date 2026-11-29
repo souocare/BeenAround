@@ -44,10 +44,14 @@ from app.services.user_administration import (
     set_admin_user_active,
     set_admin_user_privileges,
 )
+from app.models.instance_settings import InstanceSettings
+from app.schemas.instance_settings import InstanceSettingsResponse
+from app.services.instance_settings import InstanceSettingsUnavailableError
 
 ADMIN_OVERVIEW_URL = "/api/v1/admin/overview"
 ADMIN_USERS_URL = "/api/v1/admin/users"
 ADMIN_PASSWORD_RESET_PATH = "/password-reset"
+ADMIN_SETTINGS_URL = "/api/v1/admin/settings"
 
 TEST_PASSWORD = "correct-password-123"
 
@@ -110,6 +114,39 @@ def admin_client(
     app.dependency_overrides.clear()
 
     engine.dispose()
+
+@pytest.fixture
+def admin_settings_client(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> tuple[TestClient, Engine, Settings]:
+    """Provide an administrative API with persistent instance settings."""
+
+    _, engine, _ = admin_client
+
+    original_timestamp = datetime(
+        2020,
+        1,
+        1,
+        12,
+        0,
+        tzinfo=UTC,
+    )
+
+    with Session(engine) as session:
+        session.add(
+            InstanceSettings(
+                id=1,
+                instance_name="BeenAround",
+                instance_description=None,
+                allow_public_registration=False,
+                created_at=original_timestamp,
+                updated_at=original_timestamp,
+            )
+        )
+
+        session.commit()
+
+    return admin_client
 
 
 def login_web(
@@ -3040,3 +3077,940 @@ def test_mobile_admin_can_revoke_sessions_without_origin_or_web_cookie(
     assert response.json() == {
         "revoked_count": 1,
     }
+
+# ---------------------------------------------------------------------------
+# Instance Settings
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_requires_authentication(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_regular_web_user(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "regularuser")
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_regular_mobile_user(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    headers = login_mobile(client, "regularuser")
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_invalid_bearer(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers={"Authorization": "Bearer invalid-token"},
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_invalid_bearer_does_not_fall_back_to_cookie(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers={
+            **ORIGIN,
+            "Authorization": "Bearer invalid-token",
+        },
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("authentication_type", ["web", "mobile"])
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_demoted_administrator(
+    admin_settings_client,
+    authentication_type,
+    method,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = ORIGIN
+    else:
+        headers = login_mobile(client, "admin")
+
+    set_user_admin(
+        engine,
+        username="admin",
+        is_admin=False,
+    )
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("authentication_type", ["web", "mobile"])
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_inactive_administrator(
+    admin_settings_client,
+    authentication_type,
+    method,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = ORIGIN
+    else:
+        headers = login_mobile(client, "admin")
+
+    set_user_active(
+        engine,
+        username="admin",
+        is_active=False,
+    )
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("authentication_type", ["web", "mobile"])
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_rejects_revoked_session(
+    admin_settings_client,
+    authentication_type,
+    method,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = ORIGIN
+    else:
+        headers = login_mobile(client, "admin")
+
+    administrator_id = get_test_user_id(engine, "admin")
+
+    with Session(engine) as session:
+        auth_sessions = session.scalars(
+            select(AuthSession).where(
+                AuthSession.user_id == administrator_id,
+            )
+        ).all()
+
+        assert auth_sessions
+
+        for auth_session in auth_sessions:
+            auth_session.revoked_at = datetime.now(UTC)
+
+        session.commit()
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 401
+
+@pytest.mark.parametrize("authentication_type", ["web", "mobile"])
+def test_admin_settings_returns_persistent_configuration(
+    admin_settings_client,
+    authentication_type,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = {}
+    else:
+        headers = login_mobile(client, "admin")
+
+    response = client.get(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+
+    assert response.json() == {
+        "instance_name": "BeenAround",
+        "instance_description": None,
+        "allow_public_registration": False,
+        "created_at": "2020-01-01T12:00:00Z",
+        "updated_at": "2020-01-01T12:00:00Z",
+    }
+
+
+def test_admin_settings_returns_customized_configuration(
+    admin_settings_client,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    with Session(engine) as session:
+        settings = session.get(InstanceSettings, 1)
+
+        assert settings is not None
+
+        settings.instance_name = "Family Adventures"
+        settings.instance_description = "Our travel journal."
+        settings.allow_public_registration = True
+
+        session.commit()
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_SETTINGS_URL)
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["instance_name"] == "Family Adventures"
+    assert payload["instance_description"] == "Our travel journal."
+    assert payload["allow_public_registration"] is True
+
+
+def test_admin_settings_response_exposes_only_allowed_fields(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_SETTINGS_URL)
+
+    assert response.status_code == 200
+
+    assert set(response.json()) == {
+        "instance_name",
+        "instance_description",
+        "allow_public_registration",
+        "created_at",
+        "updated_at",
+    }
+
+
+def test_admin_settings_response_matches_schema(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_SETTINGS_URL)
+
+    assert response.status_code == 200
+
+    settings = InstanceSettingsResponse.model_validate(
+        response.json(),
+    )
+
+    assert settings.created_at.tzinfo is not None
+    assert settings.updated_at.tzinfo is not None
+
+
+def test_admin_settings_get_preserves_configuration(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    first = client.get(ADMIN_SETTINGS_URL)
+
+    assert first.status_code == 200
+
+    for _ in range(3):
+        response = client.get(ADMIN_SETTINGS_URL)
+
+        assert response.status_code == 200
+        assert response.json() == first.json()
+
+@pytest.mark.parametrize("authentication_type", ["web", "mobile"])
+def test_admin_settings_can_update_configuration(
+    admin_settings_client,
+    authentication_type,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = ORIGIN
+    else:
+        headers = login_mobile(client, "admin")
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={
+            "instance_name": "Family Adventures",
+            "instance_description": "Our travel history.",
+            "allow_public_registration": True,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+
+    payload = response.json()
+
+    assert payload["instance_name"] == "Family Adventures"
+    assert payload["instance_description"] == "Our travel history."
+    assert payload["allow_public_registration"] is True
+    assert payload["created_at"] == "2020-01-01T12:00:00Z"
+
+    assert set(payload) == {
+        "instance_name",
+        "instance_description",
+        "allow_public_registration",
+        "created_at",
+        "updated_at",
+    }
+
+    with Session(engine) as session:
+        settings = session.get(InstanceSettings, 1)
+
+        assert settings is not None
+        assert settings.instance_name == "Family Adventures"
+        assert settings.instance_description == "Our travel history."
+        assert settings.allow_public_registration is True
+
+    persisted = client.get(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+    )
+
+    assert persisted.status_code == 200
+    assert persisted.json() == payload
+
+
+def test_admin_settings_patch_preserves_omitted_fields(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    first = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_description": "Existing description",
+            "allow_public_registration": True,
+        },
+    )
+
+    assert first.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_name": "Updated name",
+        },
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["instance_name"] == "Updated name"
+    assert payload["instance_description"] == "Existing description"
+    assert payload["allow_public_registration"] is True
+
+
+@pytest.mark.parametrize("description", [None, "", "   "])
+def test_admin_settings_patch_clears_description(
+    admin_settings_client,
+    description,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    first = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_description": "Existing description",
+        },
+    )
+
+    assert first.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_description": description,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instance_description"] is None
+
+
+def test_admin_settings_patch_can_disable_registration(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    enabled = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={"allow_public_registration": True},
+    )
+
+    assert enabled.status_code == 200
+    assert enabled.json()["allow_public_registration"] is True
+
+    disabled = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={"allow_public_registration": False},
+    )
+
+    assert disabled.status_code == 200
+    assert disabled.json()["allow_public_registration"] is False
+
+
+def test_admin_settings_patch_normalizes_values(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_name": "  Our Adventures  ",
+            "instance_description": "  First\r\nSecond  ",
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["instance_name"] == "Our Adventures"
+    assert response.json()["instance_description"] == "First\nSecond"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"instance_name": "BeenAround"},
+        {"instance_name": "  BeenAround  "},
+        {"instance_description": None},
+        {"allow_public_registration": False},
+        {
+            "instance_name": "BeenAround",
+            "instance_description": None,
+            "allow_public_registration": False,
+        },
+    ],
+)
+def test_admin_settings_noop_patch_preserves_timestamps(
+    admin_settings_client,
+    payload,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    original = client.get(ADMIN_SETTINGS_URL)
+
+    assert original.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json=payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == original.json()
+
+
+def test_admin_settings_effective_patch_updates_timestamp(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    original = client.get(ADMIN_SETTINGS_URL)
+
+    assert original.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={"instance_name": "Updated name"},
+    )
+
+    assert response.status_code == 200
+
+    before = InstanceSettingsResponse.model_validate(
+        original.json(),
+    )
+
+    after = InstanceSettingsResponse.model_validate(
+        response.json(),
+    )
+
+    assert after.created_at == before.created_at
+    assert after.updated_at > before.updated_at
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"instance_name": None},
+        {"instance_name": ""},
+        {"instance_name": "   "},
+        {"instance_name": "A" * 101},
+        {"instance_name": "First\nSecond"},
+        {"instance_name": 123},
+        {"instance_description": "A" * 501},
+        {"instance_description": 123},
+        {"allow_public_registration": None},
+        {"allow_public_registration": "true"},
+        {"allow_public_registration": 1},
+        {"id": 2},
+        {"created_at": "2020-01-01T12:00:00Z"},
+        {"updated_at": "2020-01-01T12:00:00Z"},
+        {"registration_enabled": True},
+        {"is_admin": True},
+        {"secret_key": "unexpected"},
+        {"database_url": "unexpected"},
+        {"unknown_setting": "unexpected"},
+        {
+            "instance_name": "Valid name",
+            "allow_public_registration": "invalid",
+        },
+    ],
+)
+def test_admin_settings_rejects_invalid_patch_payload(
+    admin_settings_client,
+    payload,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    original = client.get(ADMIN_SETTINGS_URL)
+
+    assert original.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    persisted = client.get(ADMIN_SETTINGS_URL)
+
+    assert persisted.status_code == 200
+    assert persisted.json() == original.json()
+
+
+def test_admin_settings_rejects_missing_patch_body(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_settings_rejects_malformed_json(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers={
+            **ORIGIN,
+            "Content-Type": "application/json",
+        },
+        content='{"instance_name":',
+    )
+
+    assert response.status_code == 422
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Origin": "https://untrusted.example"},
+        {"Origin": "null"},
+        {"Referer": "https://untrusted.example/settings"},
+        {
+            "Origin": "https://untrusted.example",
+            "Referer": "http://testserver/settings",
+        },
+    ],
+)
+def test_admin_settings_web_patch_requires_trusted_origin(
+    admin_settings_client,
+    headers,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    original = client.get(ADMIN_SETTINGS_URL)
+
+    assert original.status_code == 200
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={
+            "instance_name": "Unauthorized origin",
+            "allow_public_registration": True,
+        },
+    )
+
+    assert response.status_code == 403
+
+    persisted = client.get(ADMIN_SETTINGS_URL)
+
+    assert persisted.status_code == 200
+    assert persisted.json() == original.json()
+
+
+def test_admin_settings_web_patch_accepts_trusted_referer(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers={
+            "Referer": "http://testserver/settings",
+        },
+        json={
+            "instance_name": "Trusted request",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instance_name"] == "Trusted request"
+
+
+def test_admin_settings_mobile_patch_does_not_require_origin(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    headers = login_mobile(client, "admin")
+
+    assert WEB_SESSION_COOKIE not in client.cookies
+
+    response = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={
+            "instance_name": "Mobile update",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instance_name"] == "Mobile update"
+
+
+@pytest.mark.parametrize(
+    ("error_type", "expected_status", "expected_detail"),
+    [
+        (
+            InvalidActingAdministratorSessionError,
+            401,
+            "Authentication required.",
+        ),
+        (
+            InvalidActingAdministratorError,
+            403,
+            "Administrator access is no longer valid.",
+        ),
+        (
+            InstanceSettingsUnavailableError,
+            503,
+            "Instance settings are temporarily unavailable.",
+        ),
+    ],
+)
+def test_admin_settings_patch_translates_service_errors(
+    admin_settings_client,
+    error_type,
+    expected_status,
+    expected_detail,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    with patch(
+        "app.api.admin.apply_instance_settings",
+        side_effect=error_type("Internal implementation details"),
+    ):
+        response = client.patch(
+            ADMIN_SETTINGS_URL,
+            headers=ORIGIN,
+            json={"instance_name": "Updated name"},
+        )
+
+    assert response.status_code == expected_status
+
+    assert response.json() == {
+        "detail": expected_detail,
+    }
+
+    assert response.headers["Cache-Control"] == "no-store"
+
+    assert "Internal implementation details" not in response.text
+
+
+def test_admin_settings_get_translates_service_errors(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    with patch(
+        "app.api.admin.collect_instance_settings",
+        side_effect=InstanceSettingsUnavailableError(
+            "Internal database details",
+        ),
+    ):
+        response = client.get(ADMIN_SETTINGS_URL)
+
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Instance settings are temporarily unavailable.",
+    }
+
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "Internal database details" not in response.text
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_missing_configuration_returns_503(
+    admin_settings_client,
+    method,
+) -> None:
+    client, engine, _ = admin_settings_client
+
+    login_web(client, "admin")
+
+    with Session(engine) as session:
+        settings = session.get(InstanceSettings, 1)
+
+        assert settings is not None
+
+        session.delete(settings)
+        session.commit()
+
+    response = client.request(
+        method,
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={} if method == "PATCH" else None,
+    )
+
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Instance settings are temporarily unavailable.",
+    }
+
+    assert response.headers["Cache-Control"] == "no-store"
+
+    with Session(engine) as session:
+        assert session.get(InstanceSettings, 1) is None
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_does_not_access_service_without_authentication(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    service = (
+        "app.api.admin.collect_instance_settings"
+        if method == "GET"
+        else "app.api.admin.apply_instance_settings"
+    )
+
+    with patch(service) as mocked_service:
+        response = client.request(
+            method,
+            ADMIN_SETTINGS_URL,
+            json={} if method == "PATCH" else None,
+        )
+
+    assert response.status_code == 401
+
+    mocked_service.assert_not_called()
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_admin_settings_does_not_access_service_for_regular_user(
+    admin_settings_client,
+    method,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    login_web(client, "regularuser")
+
+    service = (
+        "app.api.admin.collect_instance_settings"
+        if method == "GET"
+        else "app.api.admin.apply_instance_settings"
+    )
+
+    with patch(service) as mocked_service:
+        response = client.request(
+            method,
+            ADMIN_SETTINGS_URL,
+            headers=ORIGIN,
+            json={} if method == "PATCH" else None,
+        )
+
+    assert response.status_code == 403
+
+    mocked_service.assert_not_called()
+
+
+def test_admin_settings_openapi_contract(
+    admin_settings_client,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+
+    document = response.json()
+
+    operations = document["paths"][ADMIN_SETTINGS_URL]
+
+    assert set(operations) == {"get", "patch"}
+
+    get_operation = operations["get"]
+    patch_operation = operations["patch"]
+
+    assert "Administration" in get_operation["tags"]
+    assert "Administration" in patch_operation["tags"]
+
+    assert {"200", "401", "403", "503"}.issubset(
+        get_operation["responses"],
+    )
+
+    assert {"200", "401", "403", "422", "503"}.issubset(
+        patch_operation["responses"],
+    )
+
+    request_schema = patch_operation["requestBody"]["content"][
+        "application/json"
+    ]["schema"]
+
+    assert request_schema["$ref"] == (
+        "#/components/schemas/InstanceSettingsUpdateRequest"
+    )
+
+    for operation in (get_operation, patch_operation):
+        response_schema = operation["responses"]["200"]["content"][
+            "application/json"
+        ]["schema"]
+
+        assert response_schema["$ref"] == (
+            "#/components/schemas/InstanceSettingsResponse"
+        )

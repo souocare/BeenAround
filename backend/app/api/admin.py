@@ -54,6 +54,16 @@ from app.services.admin_authorization import (
     InvalidActingAdministratorError,
     InvalidActingAdministratorSessionError,
 )
+from app.schemas.instance_settings import (
+    InstanceSettingsResponse,
+    InstanceSettingsUpdateRequest,
+)
+from app.services.instance_settings import (
+    InstanceSettingsUnavailableError,
+    get_settings as collect_instance_settings,
+    update_settings as apply_instance_settings,
+)
+
 
 router = APIRouter(
     prefix="/admin",
@@ -104,6 +114,97 @@ def get_admin_overview(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Administrative metrics are temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+
+@router.get(
+    "/settings",
+    response_model=InstanceSettingsResponse,
+    responses={
+        401: {
+            "description": "Authentication required.",
+        },
+        403: {
+            "description": "Administrator access required.",
+        },
+        503: {
+            "description": "Instance settings unavailable.",
+        },
+    },
+)
+def get_admin_settings(
+    session: DatabaseSession,
+    response: Response,
+) -> InstanceSettingsResponse:
+    """Return persistent instance-wide administrative settings."""
+
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+        return collect_instance_settings(
+            session=session,
+        )
+
+    except InstanceSettingsUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Instance settings are temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+
+@router.patch(
+    "/settings",
+    response_model=InstanceSettingsResponse,
+    responses={
+        401: {
+            "description": "Authentication required.",
+        },
+        403: {
+            "description": "Administrator access required or invalid request origin.",
+        },
+        503: {
+            "description": "Instance settings unavailable.",
+        },
+    },
+)
+def patch_admin_settings(
+    data: InstanceSettingsUpdateRequest,
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+    response: Response,
+) -> InstanceSettingsResponse:
+    """Apply a partial update to persistent instance settings."""
+
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+        return apply_instance_settings(
+            session=session,
+            administrator_id=authentication.user.id,
+            auth_session_id=authentication.auth_session.id,
+            data=data,
+        )
+
+    except InvalidActingAdministratorSessionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except InvalidActingAdministratorError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access is no longer valid.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except InstanceSettingsUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Instance settings are temporarily unavailable.",
             headers={"Cache-Control": "no-store"},
         ) from error
 
