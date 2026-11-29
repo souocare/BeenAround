@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.instance_settings import InstanceSettings
 from app.repositories.instance_settings import InstanceSettingsRepository
-from app.repositories.users import any_users_exist
+from app.services.registration_policy import is_public_registration_enabled
 from app.schemas.instance_settings import (
     InstanceSettingsResponse,
     InstanceSettingsUpdateRequest,
@@ -25,7 +25,7 @@ class InstanceSettingsUnavailableError(Exception):
     """The persistent instance configuration is unavailable."""
 
 
-def _require_settings(
+def require_instance_settings(
     session: Session,
 ) -> InstanceSettings:
     """Load the required singleton without creating default settings."""
@@ -67,7 +67,7 @@ def get_settings(
     """
 
     try:
-        settings = _require_settings(session)
+        settings = require_instance_settings(session)
 
         return _build_settings_response(settings)
 
@@ -107,7 +107,7 @@ def update_settings(
             now=datetime.now(UTC),
         )
 
-        settings = _require_settings(session)
+        settings = require_instance_settings(session)
 
         changes = data.model_dump(exclude_unset=True)
 
@@ -159,11 +159,11 @@ def get_public_info(
     """
 
     try:
-        settings = _require_settings(session)
+        settings = require_instance_settings(session)
 
-        registration_enabled = (
-            settings.allow_public_registration
-            and any_users_exist(session)
+        registration_enabled = is_public_registration_enabled(
+            session=session,
+            settings=settings,
         )
 
         return PublicInstanceInfoResponse(

@@ -718,7 +718,7 @@ def test_public_info_translates_setup_query_errors(
     )
 
     with patch(
-        "app.services.instance_settings.any_users_exist",
+        "app.services.registration_policy.any_users_exist",
         side_effect=OperationalError(
             "SELECT",
             {},
