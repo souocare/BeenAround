@@ -1,11 +1,10 @@
 """Application services for authenticated account management."""
 
-from sqlite3 import IntegrityError as SQLiteIntegrityError
-
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.repositories.user_identity import get_conflicting_identity_field
 from app.schemas.account import AccountUpdateRequest
 
 
@@ -23,30 +22,6 @@ class AccountConflictError(Exception):
             message = "Account identity conflict."
 
         super().__init__(message)
-
-
-def _conflicting_field(error: IntegrityError) -> str | None:
-    """Identify known SQLite uniqueness violations for account identity."""
-
-    original = error.orig
-
-    if not isinstance(original, SQLiteIntegrityError):
-        return None
-
-    error_name = getattr(original, "sqlite_errorname", None)
-
-    if error_name != "SQLITE_CONSTRAINT_UNIQUE":
-        return None
-
-    message = str(original)
-
-    if message == "UNIQUE constraint failed: users.username":
-        return "username"
-
-    if message == "UNIQUE constraint failed: users.email":
-        return "email"
-
-    return None
 
 
 def update_account(
@@ -91,7 +66,7 @@ def update_account(
     except IntegrityError as error:
         session.rollback()
 
-        conflicting_field = _conflicting_field(error)
+        conflicting_field = get_conflicting_identity_field(error)
 
         if conflicting_field is not None:
             raise AccountConflictError(conflicting_field) from error
