@@ -1,21 +1,25 @@
 """Business operations for administrative user management."""
 
+"""Business operations for administrative user management."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
-from app.repositories.users import add_user, get_user_by_login
 from app.schemas.admin import (
     AdminUserCreateRequest,
     AdminUserPasswordResetRequest,
 )
 from app.services.admin_authorization import authorize_admin_mutation
+from app.services.user_creation import (
+    UserIdentityConflictError,
+    create_user,
+)
 
 
 class AdminUserAlreadyExistsError(Exception):
@@ -76,6 +80,10 @@ def create_admin_user(
     The acting session and administrator privileges are revalidated
     under SQLite's write reservation before checking identity conflicts
     or persisting the new account.
+
+    Account creation is delegated to the shared user creation service.
+    This workflow remains responsible for authorization and transaction
+    management.
     """
 
     try:
@@ -88,39 +96,27 @@ def create_admin_user(
 
         session.expire_all()
 
-        if get_user_by_login(session, data.username) is not None:
-            raise AdminUserAlreadyExistsError
-
-        if (
-            data.email is not None
-            and get_user_by_login(session, data.email) is not None
-        ):
-            raise AdminUserAlreadyExistsError
-
-        user = User(
+        user = create_user(
+            session=session,
             username=data.username,
             email=data.email,
             display_name=data.display_name,
-            password_hash=hash_password(data.password.get_secret_value()),
+            password=data.password.get_secret_value(),
             is_active=data.is_active,
             is_admin=data.is_admin,
         )
 
-        add_user(session, user)
-
-        session.flush()
         session.commit()
 
         return user
 
-    except IntegrityError as exc:
+    except UserIdentityConflictError as error:
         session.rollback()
-        raise AdminUserAlreadyExistsError from exc
+        raise AdminUserAlreadyExistsError from error
 
     except Exception:
         session.rollback()
         raise
-
 
 def set_admin_user_active(
     *,

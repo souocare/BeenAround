@@ -1,10 +1,12 @@
+"""Application services for first-run instance setup."""
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
 from app.models.user import User
-from app.repositories.users import add_user, any_users_exist
+from app.repositories.users import any_users_exist
 from app.schemas.setup import SetupRequest
+from app.services.user_creation import create_user
 
 
 class SetupAlreadyCompletedError(Exception):
@@ -12,32 +14,36 @@ class SetupAlreadyCompletedError(Exception):
 
 
 def is_setup_required(session: Session) -> bool:
+    """Return whether the instance requires initial setup."""
+
     return not any_users_exist(session)
 
 
 def create_initial_admin(session: Session, data: SetupRequest) -> User:
-    """Create the first administrator atomically on SQLite."""
+    """Create the first administrator atomically on SQLite.
 
-    # Acquire SQLite's write reservation before checking for users.
-    # This serializes concurrent first-run setup attempts.
-    session.execute(text("BEGIN IMMEDIATE"))
+    The write reservation serializes concurrent setup attempts.
+
+    Initial setup always creates an active administrator,
+    independently of the public registration policy.
+    """
 
     try:
+        session.execute(text("BEGIN IMMEDIATE"))
+
         if any_users_exist(session):
             raise SetupAlreadyCompletedError
 
-        user = User(
+        user = create_user(
+            session=session,
             username=data.username,
             email=data.email,
             display_name=data.display_name,
-            password_hash=hash_password(data.password),
+            password=data.password,
             is_active=True,
             is_admin=True,
         )
 
-        add_user(session, user)
-
-        session.flush()
         session.commit()
 
         return user

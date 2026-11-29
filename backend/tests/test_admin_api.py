@@ -47,6 +47,9 @@ from app.services.user_administration import (
 from app.models.instance_settings import InstanceSettings
 from app.schemas.instance_settings import InstanceSettingsResponse
 from app.services.instance_settings import InstanceSettingsUnavailableError
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from app.services.user_administration import AdminUserAlreadyExistsError
 
 ADMIN_OVERVIEW_URL = "/api/v1/admin/overview"
 ADMIN_USERS_URL = "/api/v1/admin/users"
