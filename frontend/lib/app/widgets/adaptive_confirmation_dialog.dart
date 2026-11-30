@@ -1,10 +1,60 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+/// Controls the lifetime of a specific adaptive confirmation dialog.
+///
+/// The controller does not own authentication or business rules.
+/// Its caller decides when the confirmation is no longer valid.
+///
+/// Dismissing a confirmation removes only its associated dialog route,
+/// even when another route is currently above it.
+class AdaptiveConfirmationController {
+  DialogRoute<bool>? _route;
+
+  /// Whether this controller currently owns an active confirmation.
+  bool get isOpen => _route?.isActive ?? false;
+
+  /// Dismisses the associated confirmation without confirming its action.
+  ///
+  /// Calling this method repeatedly is safe.
+  void dismiss() {
+    final route = _route;
+
+    if (route == null) {
+      return;
+    }
+
+    _route = null;
+
+    final navigator = route.navigator;
+
+    if (navigator != null && route.isActive) {
+      navigator.removeRoute(route, false);
+    }
+  }
+
+  void _attach(DialogRoute<bool> route) {
+    if (_route != null) {
+      throw StateError('The confirmation controller already owns a dialog.');
+    }
+
+    _route = route;
+  }
+
+  void _detach(DialogRoute<bool> route) {
+    if (identical(_route, route)) {
+      _route = null;
+    }
+  }
+}
+
 /// Shows a platform-adaptive confirmation dialog.
 ///
 /// Returns true when the user confirms the action.
 /// Returns false when the user cancels or dismisses the dialog.
+///
+/// An optional controller allows the caller to dismiss this specific
+/// confirmation when its owning workflow becomes invalid.
 ///
 /// This is a presentation component and contains no
 /// feature-specific business rules.
@@ -18,14 +68,39 @@ Future<bool> showAdaptiveConfirmationDialog(
   Key? dialogKey,
   Key? confirmButtonKey,
   Key? cancelButtonKey,
+  AdaptiveConfirmationController? controller,
 }) async {
   final platform = Theme.of(context).platform;
 
   final useCupertino =
       platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
 
-  final result = await showDialog<bool>(
+  final navigator = Navigator.of(context, rootNavigator: true);
+
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+
+  late final DialogRoute<bool> route;
+
+  void complete(bool confirmed) {
+    // A retained callback must never dismiss an unrelated route.
+    if (!route.isActive || !route.isCurrent) {
+      return;
+    }
+
+    final routeNavigator = route.navigator;
+
+    if (routeNavigator != null) {
+      routeNavigator.pop(confirmed);
+    }
+  }
+
+  route = DialogRoute<bool>(
     context: context,
+    themes: themes,
+    barrierColor:
+        DialogTheme.of(context).barrierColor ??
+        Theme.of(context).dialogTheme.barrierColor ??
+        Colors.black54,
     builder: (dialogContext) {
       if (useCupertino) {
         return CupertinoAlertDialog(
@@ -35,17 +110,13 @@ Future<bool> showAdaptiveConfirmationDialog(
           actions: [
             CupertinoDialogAction(
               key: cancelButtonKey,
-              onPressed: () {
-                Navigator.of(dialogContext).pop(false);
-              },
+              onPressed: () => complete(false),
               child: Text(cancelLabel),
             ),
             CupertinoDialogAction(
               key: confirmButtonKey,
               isDestructiveAction: isDestructive,
-              onPressed: () {
-                Navigator.of(dialogContext).pop(true);
-              },
+              onPressed: () => complete(true),
               child: Text(confirmLabel),
             ),
           ],
@@ -64,9 +135,7 @@ Future<bool> showAdaptiveConfirmationDialog(
         actions: [
           TextButton(
             key: cancelButtonKey,
-            onPressed: () {
-              Navigator.of(dialogContext).pop(false);
-            },
+            onPressed: () => complete(false),
             child: Text(cancelLabel),
           ),
           FilledButton(
@@ -77,9 +146,7 @@ Future<bool> showAdaptiveConfirmationDialog(
                     foregroundColor: colors.onError,
                   )
                 : null,
-            onPressed: () {
-              Navigator.of(dialogContext).pop(true);
-            },
+            onPressed: () => complete(true),
             child: Text(confirmLabel),
           ),
         ],
@@ -87,5 +154,13 @@ Future<bool> showAdaptiveConfirmationDialog(
     },
   );
 
-  return result ?? false;
+  controller?._attach(route);
+
+  try {
+    final result = await navigator.push<bool>(route);
+
+    return result ?? false;
+  } finally {
+    controller?._detach(route);
+  }
 }
