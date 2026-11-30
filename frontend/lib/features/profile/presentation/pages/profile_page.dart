@@ -1,3 +1,4 @@
+import 'package:beenaround/features/account/presentation/navigation/open_personal_export.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_instance_settings.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_user_management.dart';
@@ -95,15 +96,18 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 28),
 
                 // Data Management
-                const ProfileSettingsGroup(
+                // Data Management
+                ProfileSettingsGroup(
                   title: 'Data',
                   children: [
                     ProfileSettingsTile(
                       icon: Icons.download_outlined,
                       title: 'Export My Data',
                       subtitle: 'Download your personal travel history.',
+                      onTap: () => openPersonalExport(context),
                     ),
-                    ProfileSettingsTile(
+
+                    const ProfileSettingsTile(
                       icon: Icons.delete_outline,
                       title: 'Delete Account',
                       subtitle: 'Permanently remove your account and data.',
