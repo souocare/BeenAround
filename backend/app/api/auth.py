@@ -1,9 +1,11 @@
 from typing import Annotated
 from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
+    CurrentApiAuthentication,
     CurrentAuthentication,
     CurrentMobileUser,
     CurrentUser,
@@ -15,15 +17,19 @@ from app.db.session import get_db
 from app.models.auth_session import AuthSessionType
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.auth import (
+    AuthenticatedUserResponse,
     AuthSessionResponse,
     AuthSessionsResponse,
-    AuthenticatedUserResponse,
     LoginRequest,
     LoginResponse,
     MobileLoginResponse,
     MobileLogoutRequest,
     MobileRefreshRequest,
     MobileRefreshResponse,
+)
+from app.schemas.registration import (
+    RegistrationRequest,
+    RegistrationResponse,
 )
 from app.services.auth_sessions import (
     AuthSessionService,
@@ -35,18 +41,74 @@ from app.services.authentication import (
     AuthenticationService,
     InvalidCredentialsError,
 )
-from app.api.dependencies import (
-    CurrentApiAuthentication,
-    CurrentAuthentication,
-    CurrentMobileUser,
-    CurrentUser,
+from app.services.registration import (
+    RegistrationIdentityConflictError,
+    RegistrationServiceUnavailableError,
+    RegistrationUnavailableError,
+    register_user,
 )
-
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 DatabaseSession = Annotated[Session, Depends(get_db)]
 ApplicationSettings = Annotated[Settings, Depends(get_settings)]
+
+
+@router.post(
+    "/register",
+    response_model=RegistrationResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        403: {
+            "description": "Public registration is not available.",
+        },
+        409: {
+            "description": "Username or email already exists.",
+        },
+        503: {
+            "description": "Public registration is temporarily unavailable.",
+        },
+    },
+)
+def register(
+    data: RegistrationRequest,
+    response: Response,
+    session: DatabaseSession,
+) -> RegistrationResponse:
+    """Create an account through public registration.
+
+    Registration creates an active, non-administrator account
+    without establishing an authentication session.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+
+    try:
+        return register_user(
+            session=session,
+            data=data,
+        )
+
+    except RegistrationUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is not available.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except RegistrationIdentityConflictError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username or email already exists.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except RegistrationServiceUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Public registration is temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
 
 
 @router.post("/login", response_model=LoginResponse)
