@@ -43,7 +43,7 @@ void main() {
     await pumpActions(tester);
 
     expect(find.text('Save changes'), findsOneWidget);
-    expect(find.text('Discard'), findsOneWidget);
+    expect(find.text('Discard changes'), findsOneWidget);
   });
 
   for (final canSave in [false, true]) {
@@ -103,7 +103,7 @@ void main() {
     expect(find.text('Save changes'), findsNothing);
   });
 
-  testWidgets('uses horizontal actions when space is available', (
+  testWidgets('stacks actions even when horizontal space is available', (
     tester,
   ) async {
     await pumpActions(tester, width: 400);
@@ -111,8 +111,9 @@ void main() {
     final save = tester.getCenter(find.byKey(saveKey));
     final discard = tester.getCenter(find.byKey(discardKey));
 
-    expect(save.dy, closeTo(discard.dy, 1));
-    expect(save.dx, greaterThan(discard.dx));
+    expect(save.dy, lessThan(discard.dy));
+    expect(save.dx, closeTo(discard.dx, 1));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('stacks actions on narrow screens', (tester) async {

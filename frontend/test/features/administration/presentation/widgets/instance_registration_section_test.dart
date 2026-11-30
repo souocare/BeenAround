@@ -30,7 +30,7 @@ void main() {
   testWidgets('renders the account registration section', (tester) async {
     await pumpSection(tester);
 
-    expect(find.text('Account registration'), findsOneWidget);
+    expect(find.text('ACCOUNT REGISTRATION'), findsOneWidget);
 
     expect(find.text('Allow public registration'), findsOneWidget);
   });
@@ -93,6 +93,11 @@ void main() {
   ) async {
     await pumpSection(tester);
 
-    expect(find.textContaining('regardless of this setting'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Administrators can always create accounts through User Management.',
+      ),
+      findsOneWidget,
+    );
   });
 }

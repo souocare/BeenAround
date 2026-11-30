@@ -2490,6 +2490,8 @@ void main() {
 
         await editName(tester, 'Travel Club');
 
+        await expectReachable(tester, saveButton);
+
         expect(isSaveEnabled(tester), isTrue);
         expectNoLayoutExceptions(tester);
       });
@@ -2698,6 +2700,8 @@ void main() {
       expectNoLayoutExceptions(tester);
 
       await setKeyboardHeight(tester, 0);
+
+      await expectReachable(tester, saveButton);
 
       expect(isSaveEnabled(tester), isTrue);
       expectNoLayoutExceptions(tester);

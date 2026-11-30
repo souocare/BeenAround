@@ -25,69 +25,68 @@ class InstanceSettingsActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final saveButton = FilledButton(
-      key: const Key('instance-settings-save'),
-      onPressed: canSave && !isSaving ? onSave : null,
-      style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-      child: isSaving
-          ? const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: 'Saving instance settings',
-                  ),
-                ),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
-                SizedBox(width: AppSpacing.sm),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton(
+          key: const Key('instance-settings-save'),
+          onPressed: canSave && !isSaving ? onSave : null,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: 14,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
+            disabledBackgroundColor: colors.surfaceContainerHigh,
+            disabledForegroundColor: colors.onSurfaceVariant,
+            textStyle: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: isSaving
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.onSurfaceVariant,
+                        semanticsLabel: 'Saving instance settings',
+                      ),
+                    ),
 
-                Flexible(child: Text('Saving...')),
-              ],
-            )
-          : const Text('Save changes'),
-    );
+                    const SizedBox(width: AppSpacing.sm),
 
-    final discardButton = TextButton(
-      key: const Key('instance-settings-discard'),
-      onPressed: canDiscard && !isSaving ? onDiscard : null,
-      style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-      child: const Text('Discard'),
-    );
+                    const Flexible(child: Text('Saving...')),
+                  ],
+                )
+              : const Text('Save changes'),
+        ),
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        const SizedBox(height: AppSpacing.xs),
 
-        final useHorizontalLayout = constraints.maxWidth >= 320 * textScale;
-
-        if (useHorizontalLayout) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Flexible(child: discardButton),
-
-              const SizedBox(width: AppSpacing.md),
-
-              Flexible(child: saveButton),
-            ],
-          );
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            saveButton,
-
-            const SizedBox(height: AppSpacing.xs),
-
-            discardButton,
-          ],
-        );
-      },
+        TextButton(
+          key: const Key('instance-settings-discard'),
+          onPressed: canDiscard && !isSaving ? onDiscard : null,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            foregroundColor: colors.onSurfaceVariant,
+            textStyle: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          child: const Text('Discard changes'),
+        ),
+      ],
     );
   }
 }

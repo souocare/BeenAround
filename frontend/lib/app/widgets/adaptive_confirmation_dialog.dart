@@ -48,6 +48,11 @@ class AdaptiveConfirmationController {
   }
 }
 
+/// Controls the appearance of Cupertino confirmation actions.
+///
+/// The default preserves conventional confirmation behavior.
+enum CupertinoConfirmationStyle { standard, neutralConfirmation }
+
 /// Shows a platform-adaptive confirmation dialog.
 ///
 /// Returns true when the user confirms the action.
@@ -65,6 +70,8 @@ Future<bool> showAdaptiveConfirmationDialog(
   required String confirmLabel,
   required String cancelLabel,
   bool isDestructive = false,
+  CupertinoConfirmationStyle cupertinoStyle =
+      CupertinoConfirmationStyle.standard,
   Key? dialogKey,
   Key? confirmButtonKey,
   Key? cancelButtonKey,
@@ -103,23 +110,43 @@ Future<bool> showAdaptiveConfirmationDialog(
         Colors.black54,
     builder: (dialogContext) {
       if (useCupertino) {
+        final colors = Theme.of(dialogContext).colorScheme;
+
+        final useNeutralConfirmation =
+            cupertinoStyle == CupertinoConfirmationStyle.neutralConfirmation &&
+            !isDestructive;
+
+        final cancelAction = CupertinoDialogAction(
+          key: cancelButtonKey,
+          textStyle: useNeutralConfirmation
+              ? TextStyle(
+                  color: CupertinoDynamicColor.resolve(
+                    CupertinoColors.systemRed,
+                    dialogContext,
+                  ),
+                )
+              : null,
+          onPressed: () => complete(false),
+          child: Text(cancelLabel),
+        );
+
+        final confirmAction = CupertinoDialogAction(
+          key: confirmButtonKey,
+          isDestructiveAction: isDestructive,
+          textStyle: useNeutralConfirmation
+              ? TextStyle(color: colors.onSurface, fontWeight: FontWeight.w600)
+              : null,
+          onPressed: () => complete(true),
+          child: Text(confirmLabel),
+        );
+
         return CupertinoAlertDialog(
           key: dialogKey,
           title: Text(title),
           content: Text(message),
-          actions: [
-            CupertinoDialogAction(
-              key: cancelButtonKey,
-              onPressed: () => complete(false),
-              child: Text(cancelLabel),
-            ),
-            CupertinoDialogAction(
-              key: confirmButtonKey,
-              isDestructiveAction: isDestructive,
-              onPressed: () => complete(true),
-              child: Text(confirmLabel),
-            ),
-          ],
+          actions: useNeutralConfirmation
+              ? [confirmAction, cancelAction]
+              : [cancelAction, confirmAction],
         );
       }
 

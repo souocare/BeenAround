@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../../app/theme/app_tokens.dart';
 import '../../../domain/instance_settings.dart';
 import '../../formatting/server_overview_formatter.dart';
+import 'instance_settings_group.dart';
+import 'instance_settings_section.dart';
 
 /// Displays metadata belonging to the last confirmed configuration.
 ///
@@ -17,28 +19,34 @@ class InstanceSettingsMetadata extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Divider(),
+    return InstanceSettingsSection(
+      title: 'Instance information',
+      child: InstanceSettingsGroup(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Last updated',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
 
-        const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.xs),
 
-        Text(
-          'Last updated',
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: colors.onSurfaceVariant,
+                Text(
+                  ServerOverviewFormatter.formatTimestamp(settings.updatedAt),
+                  key: const Key('instance-settings-updated-at'),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
           ),
-        ),
-
-        const SizedBox(height: AppSpacing.xs),
-
-        Text(
-          ServerOverviewFormatter.formatTimestamp(settings.updatedAt),
-          key: const Key('instance-settings-updated-at'),
-          style: theme.textTheme.bodyMedium,
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

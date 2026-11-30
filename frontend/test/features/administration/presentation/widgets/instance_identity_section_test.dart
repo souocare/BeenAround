@@ -58,7 +58,7 @@ void main() {
   testWidgets('renders the current instance identity', (tester) async {
     await pumpSection(tester);
 
-    expect(find.text('Instance identity'), findsOneWidget);
+    expect(find.text('INSTANCE IDENTITY'), findsOneWidget);
     expect(find.text('Instance name *'), findsOneWidget);
     expect(find.text('Description (optional)'), findsOneWidget);
 
@@ -78,7 +78,9 @@ void main() {
     expect(find.textContaining('publicly visible'), findsOneWidget);
   });
 
-  testWidgets('displays normalized character counts', (tester) async {
+  testWidgets('displays normalized character counts while editing', (
+    tester,
+  ) async {
     await pumpSection(
       tester,
       draft: defaultDraft.copyWith(
@@ -87,7 +89,19 @@ void main() {
       ),
     );
 
+    expect(find.text('10 / 100'), findsNothing);
+    expect(find.text('6 / 500'), findsNothing);
+
+    await tester.tap(find.byKey(nameKey));
+    await tester.pumpAndSettle();
+
     expect(find.text('10 / 100'), findsOneWidget);
+    expect(find.text('6 / 500'), findsNothing);
+
+    await tester.tap(find.byKey(descriptionKey));
+    await tester.pumpAndSettle();
+
+    expect(find.text('10 / 100'), findsNothing);
     expect(find.text('6 / 500'), findsOneWidget);
   });
 
@@ -102,7 +116,14 @@ void main() {
       ),
     );
 
+    await tester.tap(find.byKey(nameKey));
+    await tester.pumpAndSettle();
+
     expect(find.text('1 / 100'), findsOneWidget);
+
+    await tester.tap(find.byKey(descriptionKey));
+    await tester.pumpAndSettle();
+
     expect(find.text('3 / 500'), findsOneWidget);
   });
 
@@ -111,6 +132,9 @@ void main() {
       tester,
       draft: defaultDraft.copyWith(instanceDescription: '   '),
     );
+
+    await tester.tap(find.byKey(descriptionKey));
+    await tester.pumpAndSettle();
 
     expect(find.text('0 / 500'), findsOneWidget);
   });
@@ -203,7 +227,7 @@ void main() {
     );
 
     expect(nameField.maxLines, 1);
-    expect(descriptionField.minLines, 3);
+    expect(descriptionField.minLines, 2);
     expect(descriptionField.maxLines, greaterThan(1));
   });
 }

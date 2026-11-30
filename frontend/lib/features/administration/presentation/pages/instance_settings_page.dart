@@ -106,8 +106,8 @@ class _InstanceSettingsEditor extends StatefulWidget {
 class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
   static const _maximumContentWidth = 640.0;
   static const _horizontalPadding = 20.0;
-  static const _minimumPinnedActionsHeight = 360.0;
-  static const _minimumPinnedFailureActionsHeight = 480.0;
+  static const _minimumPinnedActionsHeight = 420.0;
+  static const _minimumPinnedFailureActionsHeight = 540.0;
 
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
@@ -202,6 +202,8 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
     required String cancelLabel,
     required String keyPrefix,
     bool isDestructive = false,
+    CupertinoConfirmationStyle cupertinoStyle =
+        CupertinoConfirmationStyle.standard,
   }) async {
     if (!mounted || _confirmationInProgress || _confirmationController.isOpen) {
       return false;
@@ -219,6 +221,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
         isDestructive: isDestructive,
+        cupertinoStyle: cupertinoStyle,
         dialogKey: Key('$keyPrefix-dialog'),
         confirmButtonKey: Key('$keyPrefix-confirm'),
         cancelButtonKey: Key('$keyPrefix-cancel'),
@@ -259,6 +262,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
         confirmLabel: 'Enable and save',
         cancelLabel: 'Cancel',
         keyPrefix: 'instance-settings-enable-registration',
+        cupertinoStyle: CupertinoConfirmationStyle.neutralConfirmation,
       );
 
       if (!confirmedRegistration || !_isCurrentRoute()) {
@@ -511,7 +515,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
                   onDescriptionChanged: cubit.updateDescription,
                 ),
 
-                const SizedBox(height: AppSpacing.xxl),
+                const SizedBox(height: AppSpacing.xl),
 
                 InstanceRegistrationSection(
                   allowPublicRegistration: draft.allowPublicRegistration,
@@ -519,7 +523,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
                   onChanged: cubit.updatePublicRegistration,
                 ),
 
-                const SizedBox(height: AppSpacing.xxl),
+                const SizedBox(height: AppSpacing.xl),
 
                 InstanceSettingsMetadata(settings: settings),
               ],
@@ -535,7 +539,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
     InstanceSettingsState state, {
     required bool constrainNotice,
   }) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
 
     final actionsEnabled = !_confirmationInProgress && !_allowPop;
 
@@ -546,12 +550,10 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
     );
 
     return Material(
-      color: colors.surface,
+      color: theme.scaffoldBackgroundColor,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Divider(height: 1),
-
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: _horizontalPadding,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../app/theme/app_tokens.dart';
+import 'instance_settings_group.dart';
 import 'instance_settings_section.dart';
 
 /// Controls the editable public account registration policy.
@@ -26,41 +27,30 @@ class InstanceRegistrationSection extends StatelessWidget {
 
     return InstanceSettingsSection(
       title: 'Account registration',
-      description: 'Manage who can create an account on this instance.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      description:
+          'Anyone with access to this instance can create an account '
+          'when enabled. New accounts do not receive administrator '
+          'privileges.\n\n'
+          'Administrators can always create accounts through '
+          'User Management.',
+      child: InstanceSettingsGroup(
         children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: SwitchListTile(
-              key: const Key('instance-settings-public-registration'),
-              title: const Text('Allow public registration'),
-              subtitle: const Text(
-                'Anyone who can access this instance can create '
-                'their own account.',
-              ),
-              value: allowPublicRegistration,
-              onChanged: enabled ? onChanged : null,
+          SwitchListTile.adaptive(
+            key: const Key('instance-settings-public-registration'),
+            title: Text(
+              'Allow public registration',
+              style: theme.textTheme.bodyLarge,
             ),
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          Text(
-            'New public accounts do not receive administrator '
-            'privileges.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            value: allowPublicRegistration,
+            onChanged: enabled ? onChanged : null,
+            activeThumbColor: Colors.white,
+            activeTrackColor: theme.colorScheme.primary,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.xs,
             ),
-          ),
-
-          const SizedBox(height: AppSpacing.sm),
-
-          Text(
-            'Administrators can create accounts through User '
-            'Management regardless of this setting.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
             ),
           ),
         ],
