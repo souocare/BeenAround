@@ -25,7 +25,9 @@ class InstanceSettingsPage extends StatelessWidget {
     return BlocBuilder<InstanceSettingsCubit, InstanceSettingsState>(
       builder: (context, state) {
         if (state.hasSettings && !state.isAccessDenied) {
-          return _InstanceSettingsEditor(state: state);
+          return ScaffoldMessenger(
+            child: _InstanceSettingsEditor(state: state),
+          );
         }
 
         return Scaffold(
@@ -110,6 +112,8 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
 
+  final _confirmationController = AdaptiveConfirmationController();
+
   bool _confirmationInProgress = false;
 
   /// Temporarily permits navigation after explicit confirmation.
@@ -131,6 +135,15 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
   @override
   void didUpdateWidget(covariant _InstanceSettingsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A confirmation belongs to the exact snapshot and draft
+    // that were presented when the workflow started.
+    //
+    // If either changes externally, the confirmation is obsolete.
+    if (_confirmationInProgress &&
+        (!identical(oldWidget.state.settings, widget.state.settings) ||
+            !identical(oldWidget.state.draft, widget.state.draft))) {
+      _scheduleConfirmationDismissal();
+    }
 
     final draft = widget.state.draft!;
 
@@ -154,8 +167,24 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
     );
   }
 
+  void _scheduleConfirmationDismissal() {
+    if (!_confirmationController.isOpen) {
+      return;
+    }
+
+    final controller = _confirmationController;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dismiss();
+    });
+  }
+
   @override
   void dispose() {
+    // Navigator mutations must not run while the widget tree
+    // is being finalized.
+    _scheduleConfirmationDismissal();
+
     _nameController.dispose();
     _descriptionController.dispose();
 
@@ -174,7 +203,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
     required String keyPrefix,
     bool isDestructive = false,
   }) async {
-    if (!mounted || _confirmationInProgress) {
+    if (!mounted || _confirmationInProgress || _confirmationController.isOpen) {
       return false;
     }
 
@@ -193,6 +222,7 @@ class _InstanceSettingsEditorState extends State<_InstanceSettingsEditor> {
         dialogKey: Key('$keyPrefix-dialog'),
         confirmButtonKey: Key('$keyPrefix-confirm'),
         cancelButtonKey: Key('$keyPrefix-cancel'),
+        controller: _confirmationController,
       );
     } finally {
       if (mounted) {

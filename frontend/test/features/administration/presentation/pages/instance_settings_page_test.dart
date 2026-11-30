@@ -463,6 +463,18 @@ void main() {
     await flushAdministrativeInvalidation(tester);
   }
 
+  Future<void> flushDialogRemoval(WidgetTester tester) async {
+    // Process state notifications and rebuild the owning page.
+    await tester.pump();
+    await tester.pump();
+
+    // Process dialog removal scheduled during editor disposal.
+    await tester.pump();
+
+    // Allow remaining route transitions to finish.
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   void expectAdministrativeDataCleared() {
     expect(cubit.state.settings, isNull);
     expect(cubit.state.draft, isNull);
@@ -1393,7 +1405,7 @@ void main() {
 
       expect(cubit.state.draft, isNot(same(confirmedDraft)));
 
-      await tapDialogAction(tester, registrationConfirmButton);
+      expect(registrationConfirmButton, findsNothing);
 
       expect(repository.updateCalls, 0);
       expect(registrationDialog, findsNothing);
@@ -1402,63 +1414,104 @@ void main() {
       expect(isSaveEnabled(tester), isTrue);
     });
 
-    testWidgets('changed snapshot invalidates pending confirmation', (
-      tester,
-    ) async {
-      await pumpPage(tester);
+    testWidgets(
+      'changed snapshot automatically dismisses pending confirmation',
+      (tester) async {
+        await pumpPage(tester);
 
-      await toggleRegistration(tester);
-      await tapSave(tester);
+        await toggleRegistration(tester);
+        await tapSave(tester);
 
-      final previousSettings = cubit.state.settings;
+        expect(registrationDialog, findsOneWidget);
 
-      repository.onGet = () async =>
-          createSettings(instanceName: 'Updated instance');
+        final previousSettings = cubit.state.settings;
 
-      cubit.clear();
-      await cubit.loadSettings();
+        final staleConfirm = tester
+            .widget<FilledButton>(registrationConfirmButton)
+            .onPressed!;
 
-      await tester.pumpAndSettle();
+        repository.onGet = () async =>
+            createSettings(instanceName: 'Updated instance');
 
-      expect(cubit.state.settings, isNot(same(previousSettings)));
-      expect(fieldValue(tester, nameField), 'Updated instance');
+        cubit.clear();
+        await cubit.loadSettings();
 
-      await tapDialogAction(tester, registrationConfirmButton);
+        await tester.pumpAndSettle();
 
-      expect(repository.updateCalls, 0);
-      expect(cubit.state.hasChanges, isFalse);
-      expect(isRegistrationEnabled(tester), isFalse);
-    });
+        expect(cubit.state.settings, isNot(same(previousSettings)));
+        expect(fieldValue(tester, nameField), 'Updated instance');
 
-    testWidgets('cleared settings invalidate pending confirmation', (
-      tester,
-    ) async {
-      await pumpPage(tester);
+        expect(registrationDialog, findsNothing);
+        expect(registrationConfirmButton, findsNothing);
 
-      await toggleRegistration(tester);
-      await tapSave(tester);
+        staleConfirm();
 
-      cubit.clear();
+        await tester.pumpAndSettle();
 
-      expect(cubit.state.settings, isNull);
-      expect(cubit.state.draft, isNull);
+        expectSettingsPageVisible();
 
-      await tester.pump();
-      await tester.pump();
+        expect(fieldValue(tester, nameField), 'Updated instance');
+        expect(repository.getCalls, 2);
+        expect(repository.updateCalls, 0);
+        expect(cubit.state.hasChanges, isFalse);
+        expect(isRegistrationEnabled(tester), isFalse);
 
-      expectNoEditableSettings();
-      expect(registrationDialog, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-      await tester.tap(registrationConfirmButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+    testWidgets(
+      'cleared settings automatically dismiss registration confirmation',
+      (tester) async {
+        await pumpPage(tester);
 
-      expect(registrationDialog, findsNothing);
-      expect(repository.updateCalls, 0);
-      expect(cubit.state.settings, isNull);
-      expect(cubit.state.draft, isNull);
-      expectNoEditableSettings();
-    });
+        await toggleRegistration(tester);
+        await tapSave(tester);
+
+        expect(registrationDialog, findsOneWidget);
+        expect(repository.updateCalls, 0);
+
+        final staleConfirm = tester
+            .widget<FilledButton>(registrationConfirmButton)
+            .onPressed!;
+
+        final staleCancel = tester
+            .widget<TextButton>(registrationCancelButton)
+            .onPressed!;
+
+        cubit.clear();
+
+        expect(cubit.state.settings, isNull);
+        expect(cubit.state.draft, isNull);
+
+        await flushDialogRemoval(tester);
+
+        expectNoEditableSettings();
+
+        expect(registrationDialog, findsNothing);
+        expect(registrationConfirmButton, findsNothing);
+        expect(registrationCancelButton, findsNothing);
+
+        expectSettingsPageVisible();
+
+        // Retained callbacks must not affect the current route.
+        staleConfirm();
+        staleCancel();
+
+        await tester.pump();
+
+        expectSettingsPageVisible();
+        expectNoEditableSettings();
+
+        expect(repository.getCalls, 1);
+        expect(repository.updateCalls, 0);
+
+        expect(cubit.state.settings, isNull);
+        expect(cubit.state.draft, isNull);
+
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('closed Cubit prevents confirmed submission', (tester) async {
       await pumpPage(tester);
@@ -1714,7 +1767,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      await tapDialogAction(tester, discardConfirmButton);
+      expect(discardConfirmButton, findsNothing);
 
       expect(discardDialog, findsNothing);
       expect(fieldValue(tester, nameField), 'Travel Club');
@@ -1723,7 +1776,7 @@ void main() {
       expect(repository.updateCalls, 0);
     });
 
-    testWidgets('cleared settings invalidate discard confirmation', (
+    testWidgets('cleared settings automatically dismiss discard confirmation', (
       tester,
     ) async {
       await pumpPage(tester);
@@ -1731,26 +1784,47 @@ void main() {
       await editName(tester, 'Travel Club');
       await tapDiscard(tester);
 
+      expect(discardDialog, findsOneWidget);
+      expect(cubit.state.hasChanges, isTrue);
+
+      final staleConfirm = tester
+          .widget<FilledButton>(discardConfirmButton)
+          .onPressed!;
+
+      final staleCancel = tester
+          .widget<TextButton>(discardCancelButton)
+          .onPressed!;
+
       cubit.clear();
 
       expect(cubit.state.settings, isNull);
       expect(cubit.state.draft, isNull);
 
-      await tester.pump();
-      await tester.pump();
+      await flushDialogRemoval(tester);
 
       expectNoEditableSettings();
-      expect(discardDialog, findsOneWidget);
-
-      await tester.tap(discardConfirmButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
 
       expect(discardDialog, findsNothing);
+      expect(discardConfirmButton, findsNothing);
+      expect(discardCancelButton, findsNothing);
+
+      expectSettingsPageVisible();
+
+      staleConfirm();
+      staleCancel();
+
+      await tester.pump();
+
+      expectSettingsPageVisible();
+      expectNoEditableSettings();
+
       expect(cubit.state.settings, isNull);
       expect(cubit.state.draft, isNull);
+
+      expect(repository.getCalls, 1);
       expect(repository.updateCalls, 0);
-      expectNoEditableSettings();
+
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('discard confirmation is destructive on iOS', (tester) async {
@@ -2036,7 +2110,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      await tapDialogAction(tester, leaveConfirmButton);
+      expect(leaveConfirmButton, findsNothing);
 
       expectSettingsPageVisible();
       expect(leaveDialog, findsNothing);
@@ -2045,35 +2119,59 @@ void main() {
       expect(repository.updateCalls, 0);
     });
 
-    testWidgets('cleared settings invalidate navigation confirmation', (
-      tester,
-    ) async {
-      await pumpPage(tester);
+    testWidgets(
+      'cleared settings automatically dismiss navigation confirmation',
+      (tester) async {
+        await pumpPage(tester);
 
-      await editName(tester, 'Travel Club');
-      await tapBack(tester);
+        await editName(tester, 'Travel Club');
+        await tapBack(tester);
 
-      cubit.clear();
+        expect(leaveDialog, findsOneWidget);
+        expect(cubit.state.hasChanges, isTrue);
 
-      expect(cubit.state.settings, isNull);
-      expect(cubit.state.draft, isNull);
+        final staleConfirm = tester
+            .widget<FilledButton>(leaveConfirmButton)
+            .onPressed!;
 
-      await tester.pump();
-      await tester.pump();
+        final staleCancel = tester
+            .widget<TextButton>(leaveCancelButton)
+            .onPressed!;
 
-      expectNoEditableSettings();
-      expect(leaveDialog, findsOneWidget);
+        cubit.clear();
 
-      await tester.tap(leaveConfirmButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+        expect(cubit.state.settings, isNull);
+        expect(cubit.state.draft, isNull);
 
-      expect(leaveDialog, findsNothing);
-      expectSettingsPageVisible();
-      expect(cubit.state.settings, isNull);
-      expect(cubit.state.draft, isNull);
-      expect(repository.updateCalls, 0);
-    });
+        await flushDialogRemoval(tester);
+
+        expectNoEditableSettings();
+
+        expect(leaveDialog, findsNothing);
+        expect(leaveConfirmButton, findsNothing);
+        expect(leaveCancelButton, findsNothing);
+
+        expectSettingsPageVisible();
+
+        // A previous confirmation must not navigate away
+        // from the current page.
+        staleConfirm();
+        staleCancel();
+
+        await tester.pump();
+
+        expectSettingsPageVisible();
+        expectNoEditableSettings();
+
+        expect(cubit.state.settings, isNull);
+        expect(cubit.state.draft, isNull);
+
+        expect(repository.getCalls, 1);
+        expect(repository.updateCalls, 0);
+
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('repeated back requests do not create duplicate dialogs', (
       tester,
@@ -4388,5 +4486,60 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+  });
+  group('InstanceSettingsPage - Dialog ownership', () {
+    testWidgets(
+      'clearing settings disposes the editor and dismisses registration confirmation',
+      (tester) async {
+        await pumpPage(tester);
+
+        final nameController = fieldController(tester, nameField);
+        final descriptionController = fieldController(tester, descriptionField);
+
+        await toggleRegistration(tester);
+        await tapSave(tester);
+
+        expect(registrationDialog, findsOneWidget);
+        expect(repository.updateCalls, 0);
+
+        cubit.clear();
+
+        expect(cubit.state.settings, isNull);
+        expect(cubit.state.draft, isNull);
+
+        // Process the Cubit notification.
+        await flushDialogRemoval(tester);
+
+        expectNoEditableSettings();
+
+        expect(
+          () => nameController.addListener(() {}),
+          throwsFlutterError,
+          reason: 'The removed editor must dispose its name controller.',
+        );
+
+        expect(
+          () => descriptionController.addListener(() {}),
+          throwsFlutterError,
+          reason: 'The removed editor must dispose its description controller.',
+        );
+
+        expect(
+          registrationDialog,
+          findsNothing,
+          reason: 'The confirmation must not outlive its owning editor.',
+        );
+
+        expect(registrationConfirmButton, findsNothing);
+        expect(registrationCancelButton, findsNothing);
+
+        expectSettingsPageVisible();
+
+        expect(repository.getCalls, 1);
+        expect(repository.updateCalls, 0);
+
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
