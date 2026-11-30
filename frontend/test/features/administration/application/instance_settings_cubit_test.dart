@@ -13,33 +13,34 @@ import 'package:beenaround/features/auth/data/session_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/auth/domain/mobile_session.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../fixtures/instance_settings_fixture.dart';
 
-const adminUser = AuthenticatedUser(
-  id: 'admin-1',
-  username: 'admin',
-  displayName: 'Administrator',
-  isAdmin: true,
-);
-const regularUser = AuthenticatedUser(
-  id: 'user-1',
-  username: 'regularuser',
-  displayName: 'Regular User',
-  isAdmin: false,
-);
+// const adminUser = AuthenticatedUser(
+//   id: 'admin-1',
+//   username: 'admin',
+//   displayName: 'Administrator',
+//   isAdmin: true,
+// );
+// const regularUser = AuthenticatedUser(
+//   id: 'user-1',
+//   username: 'regularuser',
+//   displayName: 'Regular User',
+//   isAdmin: false,
+// );
 
-const secondAdmin = AuthenticatedUser(
-  id: 'admin-2',
-  username: 'anotheradmin',
-  displayName: 'Another Administrator',
-  isAdmin: true,
-);
+// const secondAdmin = AuthenticatedUser(
+//   id: 'admin-2',
+//   username: 'anotheradmin',
+//   displayName: 'Another Administrator',
+//   isAdmin: true,
+// );
 
-const demotedAdmin = AuthenticatedUser(
-  id: 'admin-1',
-  username: 'admin',
-  displayName: 'Administrator',
-  isAdmin: false,
-);
+// const demotedAdmin = AuthenticatedUser(
+//   id: 'admin-1',
+//   username: 'admin',
+//   displayName: 'Administrator',
+//   isAdmin: false,
+// );
 
 class FakeInstanceSettingsRepository implements InstanceSettingsRepository {
   Future<InstanceSettings> Function()? onGet;
