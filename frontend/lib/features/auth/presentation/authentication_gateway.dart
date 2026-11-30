@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:beenaround/app/widgets/app_error_state.dart';
 import 'package:beenaround/app/widgets/app_loading_state.dart';
+import 'package:beenaround/features/account/data/api_personal_export_repository.dart';
+import 'package:beenaround/features/account/domain/personal_export_repository.dart';
 import 'package:beenaround/features/administration/data/api_administration_repository.dart';
 import 'package:beenaround/features/administration/domain/admin_user_actions_repository.dart';
 import 'package:beenaround/features/administration/domain/administration_repository.dart';
@@ -323,6 +325,10 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         ),
         RepositoryProvider<AccountRepository>(
           create: (_) => ApiAccountRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<PersonalExportRepository>(
+          create: (_) =>
+              ApiPersonalExportRepository(apiClient: widget.apiClient),
         ),
         RepositoryProvider<SessionsRepository>(
           create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),
