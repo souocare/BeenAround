@@ -12,18 +12,99 @@ import '../domain/user_management_repository.dart';
 import '../domain/admin_session_revocation.dart';
 import '../domain/admin_user_action_failure.dart';
 import '../domain/admin_user_actions_repository.dart';
+import '../domain/instance_settings.dart';
+import '../domain/instance_settings_failure.dart';
+import '../domain/instance_settings_repository.dart';
+import '../domain/instance_settings_update_request.dart';
 
 class ApiAdministrationRepository
     implements
         AdministrationRepository,
         UserManagementRepository,
-        AdminUserActionsRepository {
+        AdminUserActionsRepository,
+        InstanceSettingsRepository {
   const ApiAdministrationRepository({required this.apiClient});
 
   final ApiClient apiClient;
 
   static const _overviewEndpoint = 'admin/overview';
   static const _usersEndpoint = 'admin/users';
+  static const _settingsEndpoint = 'admin/settings';
+
+  @override
+  Future<InstanceSettings> getSettings() async {
+    try {
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        _settingsEndpoint,
+      );
+
+      if (response.statusCode != 200) {
+        throw const FormatException(
+          'Unexpected instance settings response status.',
+        );
+      }
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException('Missing instance settings response.');
+      }
+
+      return InstanceSettings.fromJson(data);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    } on AdministrationException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
+
+  @override
+  Future<InstanceSettings> updateSettings(
+    InstanceSettingsUpdateRequest request,
+  ) async {
+    try {
+      final response = await apiClient.dio.patch<Map<String, dynamic>>(
+        _settingsEndpoint,
+        data: request.toJson(),
+      );
+
+      if (response.statusCode != 200) {
+        throw const FormatException(
+          'Unexpected instance settings update status.',
+        );
+      }
+
+      final data = response.data;
+
+      if (data == null) {
+        throw const FormatException(
+          'Missing instance settings update response.',
+        );
+      }
+
+      return InstanceSettings.fromJson(data);
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 422) {
+        throw const InstanceSettingsException(
+          InstanceSettingsFailure.validation,
+        );
+      }
+
+      throw _mapError(error);
+    } on AdministrationException {
+      rethrow;
+    } on InstanceSettingsException {
+      rethrow;
+    } catch (error) {
+      if (error is StateError) rethrow;
+
+      throw const AdministrationException(AdministrationFailure.unexpected);
+    }
+  }
 
   @override
   Future<AdminOverview> getOverview() async {

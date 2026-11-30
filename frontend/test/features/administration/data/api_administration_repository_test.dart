@@ -12,6 +12,9 @@ import 'package:beenaround/features/administration/domain/administration_failure
 import 'package:beenaround/features/administration/domain/user_management_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beenaround/features/administration/domain/instance_settings_failure.dart';
+import 'package:beenaround/features/administration/domain/instance_settings_repository.dart';
+import 'package:beenaround/features/administration/domain/instance_settings_update_request.dart';
 
 import '../fixtures/admin_overview_fixture.dart';
 
@@ -1076,6 +1079,470 @@ void main() {
       await expectLater(
         repository.setUserActive(userId: userId, isActive: false),
         throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+  });
+  group('ApiAdministrationRepository - Instance Settings', () {
+    const settingsJson = <String, dynamic>{
+      'instance_name': 'BeenAround',
+      'instance_description': 'Our travel history.',
+      'allow_public_registration': false,
+      'created_at': '2026-11-28T10:00:00Z',
+      'updated_at': '2026-11-28T11:00:00Z',
+    };
+
+    const updateRequest = InstanceSettingsUpdateRequest(
+      instanceName: 'Travel Together',
+    );
+
+    test('GET retrieves and parses instance settings', () async {
+      final client = createClient((options) {
+        expect(options.method, 'GET');
+        expect(options.uri.path, '/api/v1/admin/settings');
+        expect(options.uri.query, isEmpty);
+        expect(options.data, isNull);
+
+        return jsonResponse(settingsJson);
+      });
+
+      final InstanceSettingsRepository repository = ApiAdministrationRepository(
+        apiClient: client,
+      );
+
+      final settings = await repository.getSettings();
+
+      expect(settings.instanceName, 'BeenAround');
+      expect(settings.instanceDescription, 'Our travel history.');
+      expect(settings.allowPublicRegistration, isFalse);
+      expect(settings.createdAt, DateTime.utc(2026, 11, 28, 10));
+      expect(settings.updatedAt, DateTime.utc(2026, 11, 28, 11));
+    });
+
+    test('GET accepts a null description', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient(
+          (_) => jsonResponse({...settingsJson, 'instance_description': null}),
+        ),
+      );
+
+      final settings = await repository.getSettings();
+
+      expect(settings.instanceDescription, isNull);
+    });
+
+    test('GET accepts enabled public registration', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient(
+          (_) => jsonResponse({
+            ...settingsJson,
+            'allow_public_registration': true,
+          }),
+        ),
+      );
+
+      final settings = await repository.getSettings();
+
+      expect(settings.allowPublicRegistration, isTrue);
+    });
+
+    test('GET does not cache instance settings', () async {
+      var calls = 0;
+
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((_) {
+          calls++;
+
+          return jsonResponse({
+            ...settingsJson,
+            'instance_name': 'Instance $calls',
+          });
+        }),
+      );
+
+      final first = await repository.getSettings();
+      final second = await repository.getSettings();
+
+      expect(first.instanceName, 'Instance 1');
+      expect(second.instanceName, 'Instance 2');
+      expect(calls, 2);
+    });
+
+    test('PATCH sends only the supplied fields', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.method, 'PATCH');
+          expect(options.uri.path, '/api/v1/admin/settings');
+          expect(options.uri.query, isEmpty);
+          expect(options.data, {'instance_name': 'Travel Together'});
+
+          return jsonResponse({
+            ...settingsJson,
+            'instance_name': 'Travel Together',
+          });
+        }),
+      );
+
+      final settings = await repository.updateSettings(updateRequest);
+
+      expect(settings.instanceName, 'Travel Together');
+      expect(settings.instanceDescription, 'Our travel history.');
+      expect(settings.allowPublicRegistration, isFalse);
+    });
+
+    test('PATCH preserves explicit false', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.data, {'allow_public_registration': false});
+
+          return jsonResponse(settingsJson);
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(allowPublicRegistration: false),
+      );
+
+      expect(settings.allowPublicRegistration, isFalse);
+    });
+
+    test('PATCH supports enabling public registration', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.data, {'allow_public_registration': true});
+
+          return jsonResponse({
+            ...settingsJson,
+            'allow_public_registration': true,
+          });
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(allowPublicRegistration: true),
+      );
+
+      expect(settings.allowPublicRegistration, isTrue);
+    });
+
+    test('PATCH supports explicit description removal', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.method, 'PATCH');
+          expect(options.uri.path, '/api/v1/admin/settings');
+          expect(options.data, {'instance_description': null});
+
+          return jsonResponse({...settingsJson, 'instance_description': null});
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(includeInstanceDescription: true),
+      );
+
+      expect(settings.instanceName, 'BeenAround');
+      expect(settings.instanceDescription, isNull);
+      expect(settings.allowPublicRegistration, isFalse);
+    });
+
+    test('PATCH supports updating all editable fields', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.method, 'PATCH');
+          expect(options.uri.path, '/api/v1/admin/settings');
+
+          expect(options.data, {
+            'instance_name': 'Travel Together',
+            'instance_description': 'Exploring the world together.',
+            'allow_public_registration': true,
+          });
+
+          return jsonResponse({
+            ...settingsJson,
+            'instance_name': 'Travel Together',
+            'instance_description': 'Exploring the world together.',
+            'allow_public_registration': true,
+          });
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(
+          instanceName: 'Travel Together',
+          instanceDescription: 'Exploring the world together.',
+          includeInstanceDescription: true,
+          allowPublicRegistration: true,
+        ),
+      );
+
+      expect(settings.instanceName, 'Travel Together');
+      expect(settings.instanceDescription, 'Exploring the world together.');
+      expect(settings.allowPublicRegistration, isTrue);
+    });
+
+    test('PATCH preserves explicit null and false together', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.method, 'PATCH');
+          expect(options.uri.path, '/api/v1/admin/settings');
+
+          expect(options.data, {
+            'instance_description': null,
+            'allow_public_registration': false,
+          });
+
+          return jsonResponse({
+            ...settingsJson,
+            'instance_description': null,
+            'allow_public_registration': false,
+          });
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(
+          includeInstanceDescription: true,
+          allowPublicRegistration: false,
+        ),
+      );
+
+      expect(settings.instanceName, 'BeenAround');
+      expect(settings.instanceDescription, isNull);
+      expect(settings.allowPublicRegistration, isFalse);
+    });
+
+    test('PATCH returns the server-confirmed settings', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient(
+          (_) => jsonResponse({
+            ...settingsJson,
+            'instance_name': 'Server Confirmed Name',
+            'instance_description': 'Updated description.',
+            'allow_public_registration': true,
+            'updated_at': '2026-11-29T12:30:00Z',
+          }),
+        ),
+      );
+
+      final settings = await repository.updateSettings(updateRequest);
+
+      expect(settings.instanceName, 'Server Confirmed Name');
+      expect(settings.instanceDescription, 'Updated description.');
+      expect(settings.allowPublicRegistration, isTrue);
+      expect(settings.updatedAt, DateTime.utc(2026, 11, 29, 12, 30));
+    });
+
+    test('PATCH supports an empty update', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient((options) {
+          expect(options.data, isEmpty);
+
+          return jsonResponse(settingsJson);
+        }),
+      );
+
+      final settings = await repository.updateSettings(
+        const InstanceSettingsUpdateRequest(),
+      );
+
+      expect(settings.instanceName, 'BeenAround');
+    });
+
+    for (final method in ['GET', 'PATCH']) {
+      group(method, () {
+        Future<void> execute(InstanceSettingsRepository repository) async {
+          if (method == 'GET') {
+            await repository.getSettings();
+          } else {
+            await repository.updateSettings(updateRequest);
+          }
+        }
+
+        const statusFailures = {
+          400: AdministrationFailure.unexpected,
+          401: AdministrationFailure.unauthorized,
+          403: AdministrationFailure.forbidden,
+          404: AdministrationFailure.unexpected,
+          409: AdministrationFailure.unexpected,
+          429: AdministrationFailure.unexpected,
+          500: AdministrationFailure.unexpected,
+          502: AdministrationFailure.unexpected,
+          503: AdministrationFailure.unavailable,
+        };
+
+        for (final entry in statusFailures.entries) {
+          test('maps HTTP ${entry.key} to ${entry.value.name}', () async {
+            final repository = ApiAdministrationRepository(
+              apiClient: createClient(
+                (_) => jsonResponse({
+                  'detail': 'Server error.',
+                }, statusCode: entry.key),
+              ),
+            );
+
+            await expectLater(
+              execute(repository),
+              throwsA(administrationFailure(entry.value)),
+            );
+          });
+        }
+
+        for (final type in [
+          DioExceptionType.connectionTimeout,
+          DioExceptionType.sendTimeout,
+          DioExceptionType.receiveTimeout,
+          DioExceptionType.connectionError,
+        ]) {
+          test('maps ${type.name} to unavailable', () async {
+            final repository = ApiAdministrationRepository(
+              apiClient: createClient((options) {
+                throw DioException(requestOptions: options, type: type);
+              }),
+            );
+
+            await expectLater(
+              execute(repository),
+              throwsA(administrationFailure(AdministrationFailure.unavailable)),
+            );
+          });
+        }
+
+        for (final type in [
+          DioExceptionType.cancel,
+          DioExceptionType.badCertificate,
+          DioExceptionType.unknown,
+        ]) {
+          test('maps ${type.name} to unexpected', () async {
+            final repository = ApiAdministrationRepository(
+              apiClient: createClient((options) {
+                throw DioException(requestOptions: options, type: type);
+              }),
+            );
+
+            await expectLater(
+              execute(repository),
+              throwsA(administrationFailure(AdministrationFailure.unexpected)),
+            );
+          });
+        }
+
+        test('rejects a null response body', () async {
+          final repository = ApiAdministrationRepository(
+            apiClient: createClient((_) => jsonResponse(null)),
+          );
+
+          await expectLater(
+            execute(repository),
+            throwsA(administrationFailure(AdministrationFailure.unexpected)),
+          );
+        });
+
+        test('rejects an incomplete response', () async {
+          final repository = ApiAdministrationRepository(
+            apiClient: createClient(
+              (_) => jsonResponse({'instance_name': 'BeenAround'}),
+            ),
+          );
+
+          await expectLater(
+            execute(repository),
+            throwsA(administrationFailure(AdministrationFailure.unexpected)),
+          );
+        });
+
+        test('rejects invalid response field types', () async {
+          final repository = ApiAdministrationRepository(
+            apiClient: createClient(
+              (_) => jsonResponse({
+                ...settingsJson,
+                'allow_public_registration': 'true',
+              }),
+            ),
+          );
+
+          await expectLater(
+            execute(repository),
+            throwsA(administrationFailure(AdministrationFailure.unexpected)),
+          );
+        });
+
+        test('rejects a non-object response', () async {
+          final repository = ApiAdministrationRepository(
+            apiClient: createClient((_) => jsonResponse(['BeenAround'])),
+          );
+
+          await expectLater(
+            execute(repository),
+            throwsA(administrationFailure(AdministrationFailure.unexpected)),
+          );
+        });
+
+        test('rejects malformed JSON', () async {
+          final repository = ApiAdministrationRepository(
+            apiClient: createClient(
+              (_) => ResponseBody.fromString(
+                '{"instance_name":',
+                200,
+                headers: {
+                  Headers.contentTypeHeader: ['application/json'],
+                },
+              ),
+            ),
+          );
+
+          await expectLater(
+            execute(repository),
+            throwsA(administrationFailure(AdministrationFailure.unexpected)),
+          );
+        });
+
+        for (final status in [201, 202, 204]) {
+          test('rejects unexpected successful status $status', () async {
+            final repository = ApiAdministrationRepository(
+              apiClient: createClient(
+                (_) => jsonResponse(settingsJson, statusCode: status),
+              ),
+            );
+
+            await expectLater(
+              execute(repository),
+              throwsA(administrationFailure(AdministrationFailure.unexpected)),
+            );
+          });
+        }
+      });
+    }
+
+    test('GET maps HTTP 422 to unexpected', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient(
+          (_) =>
+              jsonResponse({'detail': 'Validation failed.'}, statusCode: 422),
+        ),
+      );
+
+      await expectLater(
+        repository.getSettings(),
+        throwsA(administrationFailure(AdministrationFailure.unexpected)),
+      );
+    });
+
+    test('PATCH maps HTTP 422 to settings validation failure', () async {
+      final repository = ApiAdministrationRepository(
+        apiClient: createClient(
+          (_) =>
+              jsonResponse({'detail': 'Validation failed.'}, statusCode: 422),
+        ),
+      );
+
+      await expectLater(
+        repository.updateSettings(updateRequest),
+        throwsA(
+          isA<InstanceSettingsException>().having(
+            (error) => error.failure,
+            'failure',
+            InstanceSettingsFailure.validation,
+          ),
+        ),
       );
     });
   });

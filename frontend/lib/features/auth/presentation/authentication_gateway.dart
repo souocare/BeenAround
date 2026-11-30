@@ -63,6 +63,7 @@ import '../../preferences/application/preferences_state.dart';
 import '../../preferences/presentation/appearance_theme_mapper.dart';
 import '../../preferences/data/api_continent_assignments_repository.dart';
 import '../../preferences/domain/continent_assignments_repository.dart';
+import 'package:beenaround/features/administration/domain/instance_settings_repository.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -335,6 +336,9 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
           create: (context) => context.read<ApiAdministrationRepository>(),
         ),
         RepositoryProvider<AdminUserActionsRepository>(
+          create: (context) => context.read<ApiAdministrationRepository>(),
+        ),
+        RepositoryProvider<InstanceSettingsRepository>(
           create: (context) => context.read<ApiAdministrationRepository>(),
         ),
         RepositoryProvider<TripAssociationRepository>(
