@@ -5,11 +5,33 @@ import '../../../../app/theme/app_tokens.dart';
 import '../../application/login_cubit.dart';
 import '../../application/login_state.dart';
 import '../../data/login_repository.dart';
+import '../widgets/auth_feedback_banner.dart';
+import '../widgets/auth_form_field.dart';
+import '../widgets/auth_instance_header.dart';
+import '../widgets/auth_page_layout.dart';
+import '../widgets/auth_submit_button.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({required this.onAuthenticated, super.key});
+  const LoginPage({
+    required this.onAuthenticated,
+    this.instanceName = 'BeenAround',
+    this.instanceDescription,
+    this.initialLogin,
+    this.successMessage,
+    this.onCreateAccount,
+    super.key,
+  });
 
   final ValueChanged<LoginResult> onAuthenticated;
+
+  final String instanceName;
+  final String? instanceDescription;
+
+  final String? initialLogin;
+  final String? successMessage;
+
+  /// Available only when public registration is enabled.
+  final VoidCallback? onCreateAccount;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -18,27 +40,56 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
 
-  final _loginController = TextEditingController();
+  late final TextEditingController _loginController;
+
   final _passwordController = TextEditingController();
 
   bool _showPassword = false;
 
   @override
+  void initState() {
+    super.initState();
+
+    _loginController = TextEditingController(text: widget.initialLogin ?? '');
+  }
+
+  @override
   void dispose() {
     _loginController.dispose();
     _passwordController.dispose();
+
     super.dispose();
   }
 
   void _submit() {
-    if (!_formKey.currentState!.validate()) {
+    final cubit = context.read<LoginCubit>();
+
+    if (cubit.state.isSubmitting || cubit.state.phase == LoginPhase.success) {
       return;
     }
 
-    context.read<LoginCubit>().submit(
+    if (_formKey.currentState?.validate() != true) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    cubit.submit(
       login: _loginController.text,
       password: _passwordController.text,
     );
+  }
+
+  void _createAccount() {
+    final state = context.read<LoginCubit>().state;
+
+    if (state.isSubmitting || state.phase == LoginPhase.success) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    widget.onCreateAccount?.call();
   }
 
   @override
@@ -58,188 +109,176 @@ class _LoginPageState extends State<LoginPage> {
         }
       },
       builder: (context, state) {
-        return Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.xxl,
+        final isBusy = state.isSubmitting || state.phase == LoginPhase.success;
+
+        final successMessage = widget.successMessage;
+
+        return AuthPageLayout(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AuthInstanceHeader(
+                  instanceName: widget.instanceName,
+                  instanceDescription: widget.instanceDescription,
                 ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Icon(
-                          Icons.explore_outlined,
-                          color: colors.primary,
-                          size: 76,
-                        ),
 
-                        const SizedBox(height: 20),
+                const SizedBox(height: 36),
 
-                        Text(
-                          'BeenAround',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                Text(
+                  'Welcome back',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
 
-                        const SizedBox(height: 36),
+                const SizedBox(height: 10),
 
-                        Text(
-                          'Welcome back',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                Text(
+                  'Sign in to continue your travel story.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
 
-                        const SizedBox(height: 10),
+                if (successMessage != null &&
+                    state.phase == LoginPhase.idle) ...[
+                  const SizedBox(height: 24),
 
-                        Text(
-                          'Sign in to continue your travel story.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            height: 1.5,
-                          ),
-                        ),
+                  AuthFeedbackBanner(
+                    message: successMessage,
+                    type: AuthFeedbackType.success,
+                  ),
+                ],
 
-                        const SizedBox(height: 40),
+                const SizedBox(height: 40),
 
-                        _buildFieldLabel(context, 'USERNAME OR EMAIL'),
+                AuthFormField(
+                  fieldKey: const Key('login_identifier'),
+                  label: 'Username or email',
+                  controller: _loginController,
+                  icon: Icons.person_outline,
+                  hintText: 'Username or email',
+                  enabled: !isBusy,
+                  validator: (value) {
+                    final login = value?.trim() ?? '';
 
-                        const SizedBox(height: AppSpacing.sm),
+                    if (login.isEmpty) {
+                      return 'Enter your username or email.';
+                    }
 
-                        TextFormField(
-                          controller: _loginController,
-                          textInputAction: TextInputAction.next,
-                          autocorrect: false,
-                          validator: (value) {
-                            final login = value?.trim() ?? '';
+                    if (login.length > 320) {
+                      return 'Maximum 320 characters.';
+                    }
 
-                            if (login.isEmpty) {
-                              return 'Enter your username or email.';
-                            }
+                    return null;
+                  },
+                ),
 
-                            if (login.length > 320) {
-                              return 'Maximum 320 characters.';
-                            }
+                const SizedBox(height: 22),
 
-                            return null;
+                AuthFormField(
+                  fieldKey: const Key('login_password'),
+                  label: 'Password',
+                  controller: _passwordController,
+                  icon: Icons.lock_outline,
+                  hintText: 'Password',
+                  enabled: !isBusy,
+                  obscureText: !_showPassword,
+                  keyboardType: TextInputType.visiblePassword,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: isBusy ? null : (_) => _submit(),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Enter your password.';
+                    }
+
+                    if (value.length > 1024) {
+                      return 'Maximum 1024 characters.';
+                    }
+
+                    return null;
+                  },
+                  suffix: IconButton(
+                    tooltip: 'Toggle password visibility',
+                    onPressed: isBusy
+                        ? null
+                        : () {
+                            setState(() {
+                              _showPassword = !_showPassword;
+                            });
                           },
-                          decoration: _decoration(
-                            context,
-                            icon: Icons.person_outline,
-                            hint: 'Username or email',
-                          ),
-                        ),
-
-                        const SizedBox(height: 22),
-
-                        _buildFieldLabel(context, 'PASSWORD'),
-
-                        const SizedBox(height: AppSpacing.sm),
-
-                        TextFormField(
-                          controller: _passwordController,
-                          obscureText: !_showPassword,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          onFieldSubmitted: (_) {
-                            if (!state.isSubmitting) {
-                              _submit();
-                            }
-                          },
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Enter your password.';
-                            }
-
-                            if (value.length > 1024) {
-                              return 'Maximum 1024 characters.';
-                            }
-
-                            return null;
-                          },
-                          decoration: _decoration(
-                            context,
-                            icon: Icons.lock_outline,
-                            hint: 'Password',
-                            suffix: IconButton(
-                              tooltip: 'Toggle password visibility',
-                              onPressed: () {
-                                setState(() {
-                                  _showPassword = !_showPassword;
-                                });
-                              },
-                              icon: Icon(
-                                _showPassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        if (state.phase == LoginPhase.failure) ...[
-                          const SizedBox(height: 22),
-                          _errorMessage(context, state.failure),
-                        ],
-
-                        const SizedBox(height: AppSpacing.xxl),
-
-                        SizedBox(
-                          height: 54,
-                          child: FilledButton(
-                            onPressed: state.isSubmitting ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.md,
-                                ),
-                              ),
-                            ),
-                            child: state.isSubmitting
-                                ? SizedBox(
-                                    height: 22,
-                                    width: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: colors.onPrimary,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Sign In',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 30),
-
-                        Text(
-                          'Your journeys. Your memories. Your space.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                    icon: Icon(
+                      _showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
                     ),
                   ),
                 ),
-              ),
+
+                if (state.phase == LoginPhase.failure) ...[
+                  const SizedBox(height: 22),
+
+                  AuthFeedbackBanner(message: _failureMessage(state.failure)),
+                ],
+
+                const SizedBox(height: AppSpacing.xxl),
+
+                AuthSubmitButton(
+                  key: const Key('login_submit'),
+                  label: 'Sign In',
+                  loadingLabel: 'Signing in',
+                  isSubmitting: isBusy,
+                  onPressed: isBusy ? null : _submit,
+                ),
+
+                if (widget.onCreateAccount != null) ...[
+                  const SizedBox(height: 22),
+
+                  Text(
+                    'New to this server?',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+
+                  TextButton(
+                    key: const Key('login_create_account'),
+                    onPressed: isBusy ? null : _createAccount,
+                    child: const Text('Create Account'),
+                  ),
+                ],
+
+                const SizedBox(height: 30),
+
+                Text(
+                  'Your journeys. Your memories. Your space.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+
+                if (widget.instanceName != 'BeenAround') ...[
+                  const SizedBox(height: 8),
+
+                  Text(
+                    'Powered by BeenAround',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         );
@@ -247,75 +286,15 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  Widget _buildFieldLabel(BuildContext context, String label) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Text(
-      label,
-      style: theme.textTheme.labelSmall?.copyWith(
-        color: colors.onSurfaceVariant,
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-
-  InputDecoration _decoration(
-    BuildContext context, {
-    required IconData icon,
-    required String hint,
-    Widget? suffix,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-
-    return InputDecoration(
-      hintText: hint,
-      prefixIcon: Icon(icon, color: colors.onSurfaceVariant),
-      suffixIcon: suffix,
-      filled: true,
-      fillColor: colors.surfaceContainerHigh,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide(color: colors.primary, width: 1.5),
-      ),
-    );
-  }
-
-  Widget _errorMessage(BuildContext context, LoginFailure? failure) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    final message = switch (failure) {
+  String _failureMessage(LoginFailure? failure) {
+    return switch (failure) {
       LoginFailure.invalidCredentials => 'Invalid username/email or password.',
+
       LoginFailure.unavailable =>
         'Unable to connect to the server. Please try again.',
+
       LoginFailure.unexpected ||
       null => 'Something went wrong. Please try again.',
     };
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.errorContainer,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Text(
-        message,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: colors.onErrorContainer,
-          fontSize: 13,
-        ),
-      ),
-    );
   }
 }

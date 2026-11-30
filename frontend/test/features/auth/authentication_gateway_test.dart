@@ -24,6 +24,14 @@ import 'package:beenaround/features/preferences/application/preferences_cubit.da
 import 'package:beenaround/features/preferences/domain/preferences_repository.dart';
 import 'package:beenaround/features/preferences/domain/user_preferences.dart';
 import 'package:beenaround/features/preferences/domain/preferences_failure.dart';
+import 'package:beenaround/features/auth/application/login_cubit.dart';
+import 'package:beenaround/features/auth/data/public_instance_repository.dart';
+import 'package:beenaround/features/auth/data/registration_repository.dart';
+import 'package:beenaround/features/auth/domain/public_instance_info.dart';
+import 'package:beenaround/features/auth/domain/registration_request.dart';
+import 'package:beenaround/features/auth/domain/registration_result.dart';
+import 'package:beenaround/features/auth/presentation/pages/login_page.dart';
+import 'package:beenaround/features/auth/presentation/pages/registration_page.dart';
 
 const testUser = AuthenticatedUser(
   id: 'user-1',
@@ -160,12 +168,66 @@ class FakePreferencesRepository implements PreferencesRepository {
   }
 }
 
+class FakePublicInstanceRepository implements PublicInstanceRepository {
+  PublicInstanceInfo info = const PublicInstanceInfo(
+    instanceName: 'BeenAround',
+    instanceDescription: null,
+    registrationEnabled: false,
+  );
+
+  PublicInstanceFailure? failure;
+
+  int calls = 0;
+
+  @override
+  Future<PublicInstanceInfo> getInfo() async {
+    calls++;
+
+    final currentFailure = failure;
+
+    if (currentFailure != null) {
+      throw PublicInstanceException(currentFailure);
+    }
+
+    return info;
+  }
+}
+
+class FakeRegistrationRepository implements RegistrationRepository {
+  RegistrationRequest? receivedRequest;
+
+  RegistrationFailure? failure;
+
+  int calls = 0;
+
+  @override
+  Future<RegistrationResult> register(RegistrationRequest request) async {
+    calls++;
+
+    receivedRequest = request;
+
+    final currentFailure = failure;
+
+    if (currentFailure != null) {
+      throw RegistrationException(currentFailure);
+    }
+
+    return RegistrationResult(
+      id: 'registered-user',
+      username: request.username,
+      displayName: request.displayName,
+    );
+  }
+}
+
 void main() {
   late FakeLoginRepository loginRepository;
   late FakeSessionRepository sessionRepository;
   late FakeTokenStorage tokenStorage;
   late ThemeCubit themeCubit;
   late FakePreferencesRepository preferencesRepository;
+  late FakePublicInstanceRepository publicInstanceRepository;
+  late FakeRegistrationRepository registrationRepository;
 
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
@@ -175,6 +237,8 @@ void main() {
     sessionRepository = FakeSessionRepository();
     tokenStorage = FakeTokenStorage();
     preferencesRepository = FakePreferencesRepository();
+    publicInstanceRepository = FakePublicInstanceRepository();
+    registrationRepository = FakeRegistrationRepository();
 
     themeCubit = ThemeCubit(
       repository: ThemePreferenceRepository(
@@ -208,6 +272,8 @@ void main() {
             sessionRepository: sessionRepository,
             tokenStorage: isWeb ? null : tokenStorage,
             preferencesRepository: preferencesRepository,
+            publicInstanceRepository: publicInstanceRepository,
+            registrationRepository: registrationRepository,
           ),
         ),
       ),
@@ -841,5 +907,290 @@ void main() {
     // Theme synchronization follows the confirmed preference.
     expect(themeCubit.state, ThemeMode.light);
     expect(themeCubit.hasAuthenticatedTheme, isTrue);
+  });
+  testWidgets('displays public instance identity and available registration', (
+    tester,
+  ) async {
+    publicInstanceRepository.info = const PublicInstanceInfo(
+      instanceName: 'Travel Club',
+      instanceDescription: 'Our travel memories.',
+      registrationEnabled: true,
+    );
+
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Travel Club'), findsOneWidget);
+    expect(find.text('Our travel memories.'), findsOneWidget);
+    expect(find.text('Powered by BeenAround'), findsOneWidget);
+
+    expect(find.byKey(const Key('login_create_account')), findsOneWidget);
+
+    expect(publicInstanceRepository.calls, 1);
+    expect(loginRepository.calls, 0);
+    expect(registrationRepository.calls, 0);
+  });
+  testWidgets('public instance failure does not block login', (tester) async {
+    publicInstanceRepository.failure = PublicInstanceFailure.unavailable;
+
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('BeenAround'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
+
+    expect(find.byKey(const Key('login_create_account')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('login_identifier')),
+      'goncalo',
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('login_password')),
+      'password123',
+    );
+
+    final signIn = find.widgetWithText(FilledButton, 'Sign In');
+
+    await tester.ensureVisible(signIn);
+    await tester.pumpAndSettle();
+
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
+
+    expect(loginRepository.calls, 1);
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+  });
+  testWidgets(
+    'successful registration returns to login without authentication',
+    (tester) async {
+      publicInstanceRepository.info = const PublicInstanceInfo(
+        instanceName: 'Travel Club',
+        instanceDescription: null,
+        registrationEnabled: true,
+      );
+
+      await tester.pumpWidget(createApp());
+      await tester.pumpAndSettle();
+
+      final createAccount = find.byKey(const Key('login_create_account'));
+
+      await tester.ensureVisible(createAccount);
+      await tester.pumpAndSettle();
+
+      await tester.tap(createAccount);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(RegistrationPage), findsOneWidget);
+      expect(find.byType(LoginPage), findsNothing);
+
+      Future<void> enterField(String key, String value) async {
+        final field = find.byKey(Key(key));
+
+        await tester.ensureVisible(field);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(field, value);
+        await tester.pump();
+      }
+
+      await enterField('registration_username', '  Traveller  ');
+
+      await enterField('registration_display_name', 'World Traveller');
+
+      await enterField('registration_email', 'Traveller@example.com');
+
+      await enterField('registration_password', 'travel-password');
+
+      await enterField('registration_confirm_password', 'travel-password');
+
+      final submit = find.widgetWithText(FilledButton, 'Create Account');
+
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      expect(registrationRepository.calls, 1);
+
+      final request = registrationRepository.receivedRequest!;
+
+      expect(request.username, 'traveller');
+      expect(request.displayName, 'World Traveller');
+      expect(request.email, 'traveller@example.com');
+      expect(request.password, 'travel-password');
+
+      expect(find.byType(RegistrationPage), findsNothing);
+      expect(find.byType(LoginPage), findsOneWidget);
+
+      expect(
+        find.text('Your account has been created. You can now sign in.'),
+        findsOneWidget,
+      );
+
+      final loginField = tester.widget<TextFormField>(
+        find.byKey(const Key('login_identifier')),
+      );
+
+      final passwordField = tester.widget<TextFormField>(
+        find.byKey(const Key('login_password')),
+      );
+
+      expect(loginField.controller?.text, 'traveller');
+      expect(passwordField.controller?.text, isEmpty);
+
+      expect(loginRepository.calls, 0);
+      expect(tokenStorage.token, isNull);
+
+      expect(find.byType(AuthenticatedAppShell), findsNothing);
+
+      expect(publicInstanceRepository.calls, 2);
+    },
+  );
+  testWidgets('registration disabled by server prevents further submissions', (
+    tester,
+  ) async {
+    publicInstanceRepository.info = const PublicInstanceInfo(
+      instanceName: 'BeenAround',
+      instanceDescription: null,
+      registrationEnabled: true,
+    );
+
+    registrationRepository.failure = RegistrationFailure.registrationDisabled;
+
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    final createAccount = find.byKey(const Key('login_create_account'));
+
+    await tester.ensureVisible(createAccount);
+    await tester.pumpAndSettle();
+
+    await tester.tap(createAccount);
+    await tester.pumpAndSettle();
+
+    Future<void> enterField(String key, String value) async {
+      final field = find.byKey(Key(key));
+
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(field, value);
+      await tester.pump();
+    }
+
+    await enterField('registration_username', 'traveller');
+
+    await enterField('registration_password', 'travel-password');
+
+    await enterField('registration_confirm_password', 'travel-password');
+
+    // Simulate an administrator disabling registration.
+    publicInstanceRepository.info = const PublicInstanceInfo(
+      instanceName: 'BeenAround',
+      instanceDescription: null,
+      registrationEnabled: false,
+    );
+
+    final submit = find.widgetWithText(FilledButton, 'Create Account');
+
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(registrationRepository.calls, 1);
+    expect(find.byType(RegistrationPage), findsOneWidget);
+
+    expect(
+      find.text(
+        'Account registration is no longer available on this server. '
+        'Please return to sign in.',
+      ),
+      findsOneWidget,
+    );
+
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+
+    expect(publicInstanceRepository.calls, 2);
+
+    final backToLogin = find.byKey(const Key('registration_back_to_login'));
+
+    await tester.ensureVisible(backToLogin);
+    await tester.pumpAndSettle();
+
+    await tester.tap(backToLogin);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginPage), findsOneWidget);
+
+    expect(find.byKey(const Key('login_create_account')), findsNothing);
+
+    expect(publicInstanceRepository.calls, 3);
+    expect(loginRepository.calls, 0);
+  });
+  testWidgets('login after logout uses a fresh login cubit', (tester) async {
+    await tester.pumpWidget(createApp());
+    await tester.pumpAndSettle();
+
+    final originalLoginCubit = tester
+        .element(find.byType(LoginPage))
+        .read<LoginCubit>();
+
+    Future<void> signIn() async {
+      await tester.enterText(
+        find.byKey(const Key('login_identifier')),
+        'goncalo',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('login_password')),
+        'password123',
+      );
+
+      final button = find.widgetWithText(FilledButton, 'Sign In');
+
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await signIn();
+
+    expect(loginRepository.calls, 1);
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+    expect(originalLoginCubit.isClosed, isTrue);
+
+    final authCubit = tester
+        .element(find.byType(AuthenticatedAppShell))
+        .read<AuthCubit>();
+
+    unawaited(authCubit.logout());
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginPage), findsOneWidget);
+
+    final newLoginCubit = tester
+        .element(find.byType(LoginPage))
+        .read<LoginCubit>();
+
+    expect(identical(originalLoginCubit, newLoginCubit), isFalse);
+
+    expect(newLoginCubit.isClosed, isFalse);
+
+    await signIn();
+
+    expect(loginRepository.calls, 2);
+    expect(find.byType(AuthenticatedAppShell), findsOneWidget);
+
+    expect(newLoginCubit.isClosed, isTrue);
+    expect(publicInstanceRepository.calls, 2);
   });
 }

@@ -17,11 +17,12 @@ import '../../../core/config/server_config.dart';
 import '../../../core/network/api_client.dart';
 import '../application/auth_cubit.dart';
 import '../application/auth_state.dart';
-import '../application/login_cubit.dart';
+import '../data/public_instance_repository.dart';
+import '../data/registration_repository.dart';
+import 'widgets/unauthenticated_flow.dart';
 import '../data/login_repository.dart';
 import '../data/secure_token_storage.dart';
 import '../data/session_repository.dart';
-import 'pages/login_page.dart';
 import '../../../app/shell/authenticated_app_shell.dart';
 import '../../explore/application/explore_cubit.dart';
 import '../../explore/data/countries_repository.dart';
@@ -71,14 +72,18 @@ class AuthenticationDependencies {
     required this.sessionRepository,
     required this.tokenStorage,
     this.preferencesRepository,
+    this.publicInstanceRepository,
+    this.registrationRepository,
   });
 
   final LoginRepository loginRepository;
   final SessionRepository sessionRepository;
   final SecureTokenStorage? tokenStorage;
 
-  /// Optional override used by controlled application environments.
+  /// Optional overrides used by controlled application environments.
   final PreferencesRepository? preferencesRepository;
+  final PublicInstanceRepository? publicInstanceRepository;
+  final RegistrationRepository? registrationRepository;
 }
 
 typedef AuthenticationDependenciesFactory =
@@ -108,7 +113,9 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
   late final ApiClient _apiClient;
   late final AuthCubit _authCubit;
   late final AuthenticationDependencies _dependencies;
-  late final LoginCubit _loginCubit;
+
+  late final PublicInstanceRepository _publicInstanceRepository;
+  late final RegistrationRepository _registrationRepository;
 
   @override
   void initState() {
@@ -138,27 +145,34 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
                 ),
         );
 
+    _publicInstanceRepository =
+        _dependencies.publicInstanceRepository ??
+        ApiPublicInstanceRepository(apiClient: _apiClient);
+
+    _registrationRepository =
+        _dependencies.registrationRepository ??
+        ApiRegistrationRepository(apiClient: _apiClient);
+
     _authCubit = AuthCubit(
       sessionRepository: _dependencies.sessionRepository,
       tokenStorage: _dependencies.tokenStorage,
       isWeb: widget.isWeb,
     );
 
-    _loginCubit = LoginCubit(repository: _dependencies.loginRepository);
-
     _apiClient.configureAuthentication(
       authCubit: _authCubit,
       isWeb: widget.isWeb,
     );
 
-    _authCubit.restoreSession();
+    unawaited(_authCubit.restoreSession());
   }
 
   @override
   void dispose() {
-    _loginCubit.close();
-    _authCubit.close();
+    unawaited(_authCubit.close());
+
     _apiClient.dio.close(force: true);
+
     super.dispose();
   }
 
@@ -174,9 +188,11 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
               return const _AuthenticationLoadingPage();
 
             case AuthPhase.unauthenticated:
-              return BlocProvider.value(
-                value: _loginCubit,
-                child: LoginPage(onAuthenticated: _acceptLogin),
+              return UnauthenticatedFlow(
+                authCubit: _authCubit,
+                loginRepository: _dependencies.loginRepository,
+                publicInstanceRepository: _publicInstanceRepository,
+                registrationRepository: _registrationRepository,
               );
 
             case AuthPhase.authenticated:
@@ -202,16 +218,6 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
         },
       ),
     );
-  }
-
-  Future<void> _acceptLogin(LoginResult result) async {
-    try {
-      await _authCubit.acceptLogin(result);
-    } catch (_) {
-      if (!mounted) return;
-
-      _loginCubit.sessionPersistenceFailed();
-    }
   }
 }
 
