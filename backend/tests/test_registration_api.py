@@ -533,3 +533,399 @@ def test_registration_openapi_contract(
     response_schema = responses["201"]["content"]["application/json"]["schema"]
 
     assert response_schema["$ref"] == ("#/components/schemas/RegistrationResponse")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_type"),
+    [
+        ("username", "ab", "string_too_short"),
+        ("username", "a" * 33, "string_too_long"),
+        ("username", "invalid-user", "string_pattern_mismatch"),
+        ("username", 123, "string_type"),
+        ("email", "invalid-email", "value_error"),
+        ("email", 123, "string_type"),
+        ("display_name", "a" * 101, "string_too_long"),
+        ("display_name", 123, "string_type"),
+        ("password", "a" * 11, "string_too_short"),
+        ("password", "a" * 1025, "string_too_long"),
+        ("password", 123456789, "string_type"),
+        ("password", None, "string_type"),
+    ],
+)
+def test_registration_returns_sanitized_field_validation_errors(
+    registration_client: tuple[TestClient, Engine],
+    field: str,
+    value: object,
+    expected_type: str,
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=registration_payload(**{field: value}),
+    )
+
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in response.headers
+
+    errors = response.json()["detail"]
+
+    assert len(errors) == 1
+
+    error = errors[0]
+
+    assert set(error) == {"type", "loc", "msg"}
+    assert error["type"] == expected_type
+    assert error["loc"] == ["body", field]
+    assert isinstance(error["msg"], str)
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "username",
+        "password",
+    ],
+)
+def test_registration_sanitizes_missing_required_fields(
+    registration_client: tuple[TestClient, Engine],
+    field: str,
+) -> None:
+    client, engine = registration_client
+
+    payload = registration_payload()
+    del payload[field]
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "missing",
+                "loc": ["body", field],
+                "msg": "Field is required.",
+            },
+        ],
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
+        "shortsecret",
+        "sensitive-password-" * 100,
+        ["sensitive-nested-password"],
+        {"secret": "sensitive-nested-password"},
+    ],
+)
+def test_registration_does_not_echo_invalid_passwords(
+    registration_client: tuple[TestClient, Engine],
+    password: object,
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=registration_payload(password=password),
+    )
+
+    assert response.status_code == 422
+
+    assert "shortsecret" not in response.text
+    assert "sensitive-password-" not in response.text
+    assert "sensitive-nested-password" not in response.text
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_registration_does_not_echo_valid_password_when_other_field_is_invalid(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = registration_client
+
+    password = "unique-sensitive-password-123"
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=registration_payload(
+            username="!",
+            password=password,
+        ),
+    )
+
+    assert response.status_code == 422
+    assert password not in response.text
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "is_admin",
+        "is_active",
+        "role",
+        "password_hash",
+        "sensitive-client-controlled-field-name",
+    ],
+)
+def test_registration_sanitizes_unknown_fields(
+    registration_client: tuple[TestClient, Engine],
+    field: str,
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=registration_payload(
+            **{field: "sensitive-extra-field-value"},
+        ),
+    )
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "extra_forbidden",
+                "loc": ["body"],
+                "msg": "Unexpected field.",
+            },
+        ],
+    }
+
+    assert field not in response.text
+    assert "sensitive-extra-field-value" not in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        ["sensitive-list-value"],
+        "sensitive-string-body",
+        123,
+        True,
+    ],
+)
+def test_registration_sanitizes_invalid_body_types(
+    registration_client: tuple[TestClient, Engine],
+    payload: object,
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert errors
+
+    for error in errors:
+        assert set(error) == {"type", "loc", "msg"}
+        assert error["loc"] == ["body"]
+
+    assert "sensitive-list-value" not in response.text
+    assert "sensitive-string-body" not in response.text
+
+    assert response.headers["cache-control"] == "no-store"
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_registration_sanitizes_malformed_json(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        content='{"password": "sensitive-malformed-password",}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "json_invalid",
+                "loc": ["body"],
+                "msg": "Invalid JSON.",
+            },
+        ],
+    }
+
+    assert "sensitive-malformed-password" not in response.text
+    assert response.headers["cache-control"] == "no-store"
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_registration_sanitizes_missing_request_body(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(REGISTRATION_ENDPOINT)
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": [
+            {
+                "type": "missing",
+                "loc": ["body"],
+                "msg": "Field is required.",
+            },
+        ],
+    }
+
+    assert response.headers["cache-control"] == "no-store"
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_registration_sanitizes_multiple_validation_errors(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = registration_client
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json={
+            "username": "!",
+            "email": "invalid-sensitive-email",
+            "password": "secret",
+            "sensitive-unknown-field": "sensitive-extra-value",
+        },
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert len(errors) == 4
+
+    for error in errors:
+        assert set(error) == {"type", "loc", "msg"}
+
+    locations = {tuple(error["loc"]) for error in errors}
+
+    assert locations == {
+        ("body", "username"),
+        ("body", "email"),
+        ("body", "password"),
+        ("body",),
+    }
+
+    assert "invalid-sensitive-email" not in response.text
+    assert "secret" not in response.text
+    assert "sensitive-unknown-field" not in response.text
+    assert "sensitive-extra-value" not in response.text
+
+    assert response.headers["cache-control"] == "no-store"
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_invalid_registration_does_not_invoke_application_service(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = registration_client
+
+    with patch("app.api.auth.register_user") as register_user:
+        response = client.post(
+            REGISTRATION_ENDPOINT,
+            json=registration_payload(password="short"),
+        )
+
+    assert response.status_code == 422
+
+    register_user.assert_not_called()
+
+    assert count_users(engine) == 1
+    assert count_auth_sessions(engine) == 0
+
+
+def test_registration_validation_does_not_change_other_endpoint_contracts(
+    registration_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = registration_client
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={},
+    )
+
+    assert response.status_code == 422
+
+    errors = response.json()["detail"]
+
+    assert errors
+
+    assert all("input" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "password_length",
+    [12, 1024],
+    ids=["minimum-length", "maximum-length"],
+)
+def test_registration_accepts_password_length_boundaries(
+    registration_client: tuple[TestClient, Engine],
+    password_length: int,
+) -> None:
+    client, engine = registration_client
+
+    password = "a" * password_length
+
+    response = client.post(
+        REGISTRATION_ENDPOINT,
+        json=registration_payload(password=password),
+    )
+
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == "no-store"
+    assert password not in response.text
+
+    with Session(engine) as session:
+        user = session.get(
+            User,
+            UUID(response.json()["id"]),
+        )
+
+        assert user is not None
+        assert verify_password(
+            password,
+            user.password_hash,
+        )
+
+    assert count_users(engine) == 2
+    assert count_auth_sessions(engine) == 0

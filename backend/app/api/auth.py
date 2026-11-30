@@ -10,6 +10,7 @@ from app.api.dependencies import (
     CurrentMobileUser,
     CurrentUser,
 )
+from app.api.registration_route import RegistrationRoute
 from app.core.access_tokens import AccessTokenService
 from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
@@ -49,12 +50,15 @@ from app.services.registration import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+registration_router = APIRouter(
+    route_class=RegistrationRoute,
+)
 
 DatabaseSession = Annotated[Session, Depends(get_db)]
 ApplicationSettings = Annotated[Settings, Depends(get_settings)]
 
 
-@router.post(
+@registration_router.post(
     "/register",
     response_model=RegistrationResponse,
     status_code=status.HTTP_201_CREATED,
@@ -109,6 +113,9 @@ def register(
             detail="Public registration is temporarily unavailable.",
             headers={"Cache-Control": "no-store"},
         ) from error
+
+
+router.include_router(registration_router)
 
 
 @router.post("/login", response_model=LoginResponse)
