@@ -804,4 +804,71 @@ void main() {
     expect(cubit.state.user?.isAdmin, isTrue);
     expect(cubit.sessionGeneration, newGeneration);
   });
+  group('Public instance and registration endpoints', () {
+    for (final isWeb in [false, true]) {
+      for (final path in ['instance', 'auth/register']) {
+        final platform = isWeb ? 'Web' : 'Mobile';
+
+        test('$platform $path bypasses session authentication', () async {
+          var requests = 0;
+
+          final (client, cubit) = await createClient(
+            isWeb: isWeb,
+            handler: (options) {
+              requests++;
+
+              expect(options.uri.path, '/api/v1/$path');
+              expect(options.headers.containsKey('Authorization'), isFalse);
+              expect(
+                options.extra.containsKey('beenaround.auth.generation'),
+                isFalse,
+              );
+
+              return jsonResponse({'detail': 'Unauthorized'}, statusCode: 401);
+            },
+          );
+
+          addTearDown(cubit.close);
+
+          if (isWeb) {
+            await cubit.acceptLogin(const LoginResult(user: testUser));
+          }
+
+          final generation = cubit.sessionGeneration;
+
+          final request = path == 'instance'
+              ? client.dio.get<Map<String, dynamic>>(path)
+              : client.dio.post<Map<String, dynamic>>(
+                  path,
+                  data: {
+                    'username': 'traveller',
+                    'password': 'travel-password',
+                  },
+                );
+
+          await expectLater(
+            request,
+            throwsA(
+              isA<DioException>().having(
+                (error) => error.response?.statusCode,
+                'statusCode',
+                401,
+              ),
+            ),
+          );
+
+          expect(requests, 1);
+          expect(repository.refreshCalls, 0);
+          expect(repository.getCurrentUserCalls, 0);
+          expect(cubit.state.phase, AuthPhase.authenticated);
+          expect(cubit.sessionGeneration, generation);
+
+          if (!isWeb) {
+            expect(cubit.accessToken, 'old-access');
+            expect(storage.token, 'old-refresh');
+          }
+        });
+      }
+    }
+  });
 }

@@ -18,6 +18,8 @@ class AuthInterceptor extends Interceptor {
   static const _generationKey = 'beenaround.auth.generation';
 
   static const _excludedPaths = {
+    'instance',
+    'auth/register',
     'auth/login',
     'auth/mobile/login',
     'auth/mobile/refresh',
