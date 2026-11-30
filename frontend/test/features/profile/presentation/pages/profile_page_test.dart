@@ -351,7 +351,7 @@ void main() {
       expect(serverOverview.onTap, isNotNull);
 
       // Future functionality remains unavailable.
-      expect(instanceSettings.onTap, isNull);
+      expect(instanceSettings.onTap, isNotNull);
     },
   );
   testWidgets('Server Overview is enabled for administrators', (tester) async {
