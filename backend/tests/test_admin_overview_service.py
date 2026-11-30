@@ -17,6 +17,7 @@ from app.db.migration_diagnostics import (
     MigrationStatus,
 )
 from app.db.session import create_database_engine
+from app.models.instance_settings import InstanceSettings
 from app.models.user import User
 from app.schemas.admin import AdminOverviewResponse
 from app.services.admin_overview import (
@@ -25,6 +26,8 @@ from app.services.admin_overview import (
 )
 
 STARTED_AT = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
+DEPLOYMENT_APPLICATION_NAME = "Test BeenAround"
+PERSISTED_INSTANCE_NAME = "Our Travel Adventures"
 
 
 @pytest.fixture
@@ -33,14 +36,23 @@ def session(
 ) -> Generator[Session, None, None]:
     """Provide an isolated database with the complete ORM schema."""
 
-    engine = create_database_engine(
-        f"sqlite:///{tmp_path / 'admin_overview_service.db'}"
-    )
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'admin_overview_service.db'}")
 
     try:
         Base.metadata.create_all(engine)
 
         with Session(engine) as db_session:
+            db_session.add(
+                InstanceSettings(
+                    id=1,
+                    instance_name=PERSISTED_INSTANCE_NAME,
+                    instance_description="A test travel instance.",
+                    allow_public_registration=False,
+                ),
+            )
+
+            db_session.commit()
+
             yield db_session
 
     finally:
@@ -57,7 +69,7 @@ def collect_overview(
 
     return get_admin_overview(
         session=session,
-        application_name="Test BeenAround",
+        application_name=DEPLOYMENT_APPLICATION_NAME,
         application_version="1.2.3",
         environment="testing",
         started_at=started_at,
@@ -74,7 +86,7 @@ def test_overview_contains_application_metadata(
     ):
         overview = collect_overview(session)
 
-    assert overview.application.name == "Test BeenAround"
+    assert overview.application.name == PERSISTED_INSTANCE_NAME
     assert overview.application.version == "1.2.3"
     assert overview.application.environment == "testing"
     assert overview.application.started_at == STARTED_AT
@@ -88,9 +100,7 @@ def test_overview_generated_at_is_utc(
 
     overview = collect_overview(session)
 
-    assert overview.generated_at.utcoffset() == UTC.utcoffset(
-        overview.generated_at
-    )
+    assert overview.generated_at.utcoffset() == UTC.utcoffset(overview.generated_at)
 
     assert before <= overview.generated_at <= datetime.now(UTC)
 
@@ -205,10 +215,7 @@ def test_overview_reports_unversioned_database(
 ) -> None:
     overview = collect_overview(session)
 
-    assert (
-        overview.database.migrations.status
-        == MigrationStatus.UNVERSIONED
-    )
+    assert overview.database.migrations.status == MigrationStatus.UNVERSIONED
 
     assert overview.database.migrations.current_revisions == []
     assert overview.database.migrations.expected_revisions
@@ -253,10 +260,7 @@ def test_overview_handles_unavailable_migration_information(
 
     assert overview.health.database == DatabaseHealth.OPERATIONAL
 
-    assert (
-        overview.database.migrations.status
-        == MigrationStatus.UNKNOWN
-    )
+    assert overview.database.migrations.status == MigrationStatus.UNKNOWN
 
     assert overview.database.migrations.current_revisions == [
         "revision_a",
@@ -302,18 +306,10 @@ def test_overview_handles_unavailable_database(
                 size_bytes=None,
             ),
         ),
-        patch(
-            "app.services.admin_overview.get_user_aggregates"
-        ) as user_aggregates,
-        patch(
-            "app.services.admin_overview.AuthSessionRepository"
-        ) as session_repository,
-        patch(
-            "app.services.admin_overview.get_travel_record_aggregates"
-        ) as travel_aggregates,
-        patch(
-            "app.services.admin_overview.get_migration_diagnostics"
-        ) as migration_diagnostics,
+        patch("app.services.admin_overview.get_user_aggregates") as user_aggregates,
+        patch("app.services.admin_overview.AuthSessionRepository") as session_repository,
+        patch("app.services.admin_overview.get_travel_record_aggregates") as travel_aggregates,
+        patch("app.services.admin_overview.get_migration_diagnostics") as migration_diagnostics,
     ):
         overview = collect_overview(session)
 
@@ -321,10 +317,7 @@ def test_overview_handles_unavailable_database(
     assert overview.health.database == DatabaseHealth.UNAVAILABLE
     assert overview.database.size_bytes is None
 
-    assert (
-        overview.database.migrations.status
-        == MigrationStatus.UNKNOWN
-    )
+    assert overview.database.migrations.status == MigrationStatus.UNKNOWN
 
     assert overview.database.migrations.current_revisions is None
     assert overview.database.migrations.expected_revisions is None
@@ -360,9 +353,7 @@ def test_overview_translates_aggregate_database_failures(
                 RuntimeError("Sensitive database information"),
             ),
         ),
-        patch(
-            "app.services.admin_overview.get_migration_diagnostics"
-        ) as migration_diagnostics,
+        patch("app.services.admin_overview.get_migration_diagnostics") as migration_diagnostics,
         pytest.raises(
             AdminOverviewUnavailableError,
             match="Administrative metrics are temporarily unavailable.",
@@ -393,8 +384,7 @@ def test_overview_uses_generation_time_for_session_count(
     session: Session,
 ) -> None:
     with patch(
-        "app.services.admin_overview."
-        "AuthSessionRepository.count_active_sessions",
+        "app.services.admin_overview.AuthSessionRepository.count_active_sessions",
         return_value=7,
     ) as count_sessions:
         overview = collect_overview(session)
@@ -445,3 +435,197 @@ def test_overview_does_not_commit_or_rollback(
 
     assert overview.users is not None
     assert overview.users.registered_count == 0
+
+
+def test_overview_prefers_persisted_instance_name(
+    session: Session,
+) -> None:
+    overview = collect_overview(session)
+
+    assert overview.application.name == PERSISTED_INSTANCE_NAME
+    assert overview.application.name != DEPLOYMENT_APPLICATION_NAME
+
+
+def test_overview_reflects_updated_instance_name(
+    session: Session,
+) -> None:
+    original = collect_overview(session)
+
+    assert original.application.name == PERSISTED_INSTANCE_NAME
+
+    settings = session.get(InstanceSettings, 1)
+
+    assert settings is not None
+
+    settings.instance_name = "Exploring the World"
+
+    session.commit()
+
+    updated = collect_overview(session)
+
+    assert updated.application.name == "Exploring the World"
+    assert original.application.name == PERSISTED_INSTANCE_NAME
+
+
+def test_overview_reloads_stale_instance_settings(
+    session: Session,
+) -> None:
+    settings = session.get(InstanceSettings, 1)
+
+    assert settings is not None
+    assert settings.instance_name == PERSISTED_INSTANCE_NAME
+
+    with Session(session.get_bind()) as writer:
+        updated_settings = writer.get(InstanceSettings, 1)
+
+        assert updated_settings is not None
+
+        updated_settings.instance_name = "Updated Travel Instance"
+
+        writer.commit()
+
+    assert settings.instance_name == PERSISTED_INSTANCE_NAME
+
+    overview = collect_overview(session)
+
+    assert overview.application.name == "Updated Travel Instance"
+
+
+def test_overview_falls_back_when_instance_settings_are_missing(
+    session: Session,
+) -> None:
+    settings = session.get(InstanceSettings, 1)
+
+    assert settings is not None
+
+    session.delete(settings)
+    session.commit()
+
+    overview = collect_overview(session)
+
+    assert overview.application.name == DEPLOYMENT_APPLICATION_NAME
+
+    assert overview.health.database == DatabaseHealth.OPERATIONAL
+
+    assert overview.users is not None
+    assert overview.sessions is not None
+    assert overview.travel_records is not None
+
+    assert session.get(InstanceSettings, 1) is None
+
+
+def test_overview_falls_back_when_instance_settings_query_fails(
+    session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with patch(
+        "app.services.admin_overview.require_instance_settings",
+        side_effect=OperationalError(
+            "SELECT sensitive internal configuration",
+            {},
+            Exception("Sensitive database failure"),
+        ),
+    ):
+        overview = collect_overview(session)
+
+    assert overview.application.name == DEPLOYMENT_APPLICATION_NAME
+    assert overview.health.database == DatabaseHealth.OPERATIONAL
+
+    assert overview.users is not None
+    assert overview.sessions is not None
+    assert overview.travel_records is not None
+
+    assert "Could not read the instance name for administrative diagnostics." in caplog.text
+
+    assert "Sensitive database failure" not in caplog.text
+    assert "SELECT sensitive internal configuration" not in caplog.text
+
+
+def test_overview_falls_back_when_instance_settings_table_is_missing(
+    session: Session,
+) -> None:
+    InstanceSettings.__table__.drop(
+        bind=session.get_bind(),
+    )
+
+    overview = collect_overview(session)
+
+    assert overview.application.name == DEPLOYMENT_APPLICATION_NAME
+    assert overview.health.database == DatabaseHealth.OPERATIONAL
+
+    assert overview.users is not None
+    assert overview.sessions is not None
+    assert overview.travel_records is not None
+
+
+def test_overview_skips_instance_settings_when_database_is_unavailable(
+    session: Session,
+) -> None:
+    with (
+        patch(
+            "app.services.admin_overview.get_database_diagnostics",
+            return_value=DatabaseDiagnostics(
+                engine="sqlite",
+                health=DatabaseHealth.UNAVAILABLE,
+                size_bytes=None,
+            ),
+        ),
+        patch(
+            "app.services.admin_overview.require_instance_settings",
+        ) as require_settings,
+    ):
+        overview = collect_overview(session)
+
+    require_settings.assert_not_called()
+
+    assert overview.application.name == DEPLOYMENT_APPLICATION_NAME
+    assert overview.health.database == DatabaseHealth.UNAVAILABLE
+
+    assert overview.users is None
+    assert overview.sessions is None
+    assert overview.travel_records is None
+
+
+def test_overview_preserves_unexpected_instance_settings_errors(
+    session: Session,
+) -> None:
+    with (
+        patch(
+            "app.services.admin_overview.require_instance_settings",
+            side_effect=RuntimeError("Unexpected programming error"),
+        ),
+        pytest.raises(
+            RuntimeError,
+            match="Unexpected programming error",
+        ),
+    ):
+        collect_overview(session)
+
+
+def test_overview_does_not_modify_instance_settings(
+    session: Session,
+) -> None:
+    settings = session.get(InstanceSettings, 1)
+
+    assert settings is not None
+
+    original = (
+        settings.instance_name,
+        settings.instance_description,
+        settings.allow_public_registration,
+        settings.created_at,
+        settings.updated_at,
+    )
+
+    collect_overview(session)
+    collect_overview(session)
+
+    session.refresh(settings)
+
+    assert (
+        settings.instance_name,
+        settings.instance_description,
+        settings.allow_public_registration,
+        settings.created_at,
+        settings.updated_at,
+    ) == original

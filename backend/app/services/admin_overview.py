@@ -30,6 +30,10 @@ from app.schemas.admin import (
     AdminTravelRecordsOverviewResponse,
     AdminUsersOverviewResponse,
 )
+from app.services.instance_settings import (
+    InstanceSettingsUnavailableError,
+    require_instance_settings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +53,33 @@ def _get_uptime_seconds(
     return max(0, int(monotonic() - started_monotonic))
 
 
+def _resolve_instance_name(
+    *,
+    session: Session,
+    fallback_name: str,
+) -> str:
+    """Resolve the persisted instance name for administrative diagnostics.
+
+    Missing or unreadable instance settings must not prevent otherwise
+    available administrative diagnostics from being returned.
+
+    The deployment application name is used only as a diagnostic fallback.
+
+    The caller owns the database transaction.
+    """
+
+    try:
+        return require_instance_settings(session).instance_name
+
+    except InstanceSettingsUnavailableError:
+        return fallback_name
+
+    except DBAPIError:
+        logger.warning("Could not read the instance name for administrative diagnostics.")
+
+        return fallback_name
+
+
 def get_admin_overview(
     *,
     session: Session,
@@ -62,6 +93,9 @@ def get_admin_overview(
 
     The caller owns the database transaction.
 
+    The persisted instance name takes precedence over the deployment
+    application name whenever the instance configuration is available.
+
     Unavailable database connectivity produces a partial overview.
     Failed aggregate queries prevent a complete overview from being
     returned and are translated into an application-level error.
@@ -69,15 +103,9 @@ def get_admin_overview(
 
     generated_at = datetime.now(UTC)
 
-    application = AdminApplicationOverviewResponse(
-        name=application_name,
-        version=application_version,
-        environment=environment,
-        started_at=started_at,
-        uptime_seconds=_get_uptime_seconds(started_monotonic),
-    )
-
     database = get_database_diagnostics(session)
+
+    instance_name = application_name
 
     health = AdminHealthOverviewResponse(
         api="operational",
@@ -130,6 +158,19 @@ def get_admin_overview(
                 else None
             ),
         )
+
+        instance_name = _resolve_instance_name(
+            session=session,
+            fallback_name=application_name,
+        )
+
+    application = AdminApplicationOverviewResponse(
+        name=instance_name,
+        version=application_version,
+        environment=environment,
+        started_at=started_at,
+        uptime_seconds=_get_uptime_seconds(started_monotonic),
+    )
 
     return AdminOverviewResponse(
         generated_at=generated_at,

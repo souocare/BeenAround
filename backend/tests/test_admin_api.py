@@ -4017,3 +4017,404 @@ def test_admin_settings_openapi_contract(
         assert response_schema["$ref"] == (
             "#/components/schemas/InstanceSettingsResponse"
         )
+
+@pytest.mark.parametrize(
+    "allow_public_registration",
+    [True, False],
+)
+def test_admin_creation_is_independent_of_registration_policy(
+    admin_client: tuple[TestClient, Engine, Settings],
+    allow_public_registration: bool,
+) -> None:
+    client, engine, _ = admin_client
+
+    with Session(engine) as session:
+        settings = session.get(InstanceSettings, 1)
+
+        if settings is None:
+            settings = InstanceSettings(
+                id=1,
+                instance_name="BeenAround",
+                allow_public_registration=allow_public_registration,
+            )
+
+            session.add(settings)
+
+        else:
+            settings.allow_public_registration = (
+                allow_public_registration
+            )
+
+        session.commit()
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        json={
+            "username": "managed_user",
+            "email": "managed@example.com",
+            "password": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 201
+
+    body = response.json()
+
+    assert body["username"] == "managed_user"
+    assert body["is_active"] is True
+    assert body["is_admin"] is False
+
+
+@pytest.mark.parametrize(
+    ("username", "email"),
+    [
+        ("regularuser", "new@example.com"),
+        ("new_user", "regular@example.com"),
+    ],
+)
+def test_admin_creation_translates_shared_identity_conflicts(
+    admin_client: tuple[TestClient, Engine, Settings],
+    username: str,
+    email: str,
+) -> None:
+    _, engine, _ = admin_client
+
+    administrator_id = get_test_user_id(engine, "admin")
+
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=administrator_id,
+    )
+
+    with Session(engine) as session:
+        with pytest.raises(AdminUserAlreadyExistsError):
+            create_admin_user(
+                session=session,
+                administrator_id=administrator_id,
+                auth_session_id=auth_session_id,
+                data=AdminUserCreateRequest(
+                    username=username,
+                    email=email,
+                    password=TEST_PASSWORD,
+                ),
+            )
+
+        assert session.is_active is True
+        assert not session.in_transaction()
+
+    with Session(engine) as session:
+        count = session.scalar(
+            select(func.count()).select_from(User)
+        )
+
+        assert count == 2
+
+
+def test_admin_creation_propagates_unexpected_integrity_failure(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    _, engine, _ = admin_client
+
+    administrator_id = get_test_user_id(engine, "admin")
+
+    auth_session_id = create_test_admin_session(
+        engine,
+        administrator_id=administrator_id,
+    )
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TRIGGER reject_admin_user_creation
+                BEFORE INSERT ON users
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'Administrative creation rejected by test'
+                    );
+                END
+                """
+            )
+        )
+
+    with Session(engine) as session:
+        with pytest.raises(IntegrityError):
+            create_admin_user(
+                session=session,
+                administrator_id=administrator_id,
+                auth_session_id=auth_session_id,
+                data=AdminUserCreateRequest(
+                    username="new_user",
+                    password=TEST_PASSWORD,
+                ),
+            )
+
+        assert session.is_active is True
+        assert not session.in_transaction()
+
+    with Session(engine) as session:
+        count = session.scalar(
+            select(func.count()).select_from(User)
+        )
+
+        assert count == 2
+
+        administrator = session.get(
+            User,
+            administrator_id,
+        )
+
+        auth_session = session.get(
+            AuthSession,
+            auth_session_id,
+        )
+
+        assert administrator is not None
+        assert administrator.is_admin is True
+        assert administrator.is_active is True
+
+        assert auth_session is not None
+        assert auth_session.revoked_at is None
+
+
+def test_admin_creation_does_not_create_target_authentication_session(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, _ = admin_client
+
+    login_web(client, "admin")
+
+    response = client.post(
+        ADMIN_USERS_URL,
+        json={
+            "username": "new_user",
+            "password": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 201
+
+    user_id = UUID(response.json()["id"])
+
+    with Session(engine) as session:
+        count = session.scalar(
+            select(func.count())
+            .select_from(AuthSession)
+            .where(AuthSession.user_id == user_id)
+        )
+
+        assert count == 0
+
+@pytest.mark.parametrize(
+    "authentication_type",
+    ["web", "mobile"],
+)
+
+def test_admin_overview_uses_persisted_instance_name(
+    admin_settings_client: tuple[TestClient, Engine, Settings],
+    authentication_type: str,
+) -> None:
+    client, engine, settings = admin_settings_client
+
+    with Session(engine) as session:
+        instance_settings = session.get(InstanceSettings, 1)
+
+        assert instance_settings is not None
+
+        instance_settings.instance_name = "Our Travel Adventures"
+
+        session.commit()
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = {}
+
+    else:
+        headers = login_mobile(client, "admin")
+
+    response = client.get(
+        ADMIN_OVERVIEW_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    application = response.json()["application"]
+
+    assert application["name"] == "Our Travel Adventures"
+    assert application["name"] != settings.app_name
+    assert application["environment"] == settings.environment
+
+
+@pytest.mark.parametrize(
+    "authentication_type",
+    ["web", "mobile"],
+)
+def test_admin_overview_reflects_instance_settings_api_updates(
+    admin_settings_client: tuple[TestClient, Engine, Settings],
+    authentication_type: str,
+) -> None:
+    client, _, _ = admin_settings_client
+
+    if authentication_type == "web":
+        login_web(client, "admin")
+        headers = ORIGIN
+
+    else:
+        headers = login_mobile(client, "admin")
+
+    original = client.get(
+        ADMIN_OVERVIEW_URL,
+        headers=headers,
+    )
+
+    assert original.status_code == 200
+    assert original.json()["application"]["name"] == "BeenAround"
+
+    updated = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=headers,
+        json={
+            "instance_name": "Exploring the World",
+            "instance_description": "Our personal travel history.",
+        },
+    )
+
+    assert updated.status_code == 200
+
+    assert (
+        updated.json()["instance_name"]
+        == "Exploring the World"
+    )
+
+    overview = client.get(
+        ADMIN_OVERVIEW_URL,
+        headers=headers,
+    )
+
+    assert overview.status_code == 200
+    assert overview.headers["cache-control"] == "no-store"
+
+    application = overview.json()["application"]
+
+    assert application["name"] == "Exploring the World"
+
+    assert (
+        application["version"]
+        == original.json()["application"]["version"]
+    )
+
+    assert (
+        application["environment"]
+        == original.json()["application"]["environment"]
+    )
+
+    public_info = client.get("/api/v1/instance")
+
+    assert public_info.status_code == 200
+
+    assert (
+        public_info.json()["instance_name"]
+        == application["name"]
+    )
+
+
+def test_admin_overview_uses_deployment_name_when_settings_are_missing(
+    admin_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, settings = admin_client
+
+    login_web(client, "admin")
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    body = response.json()
+
+    assert body["application"]["name"] == settings.app_name
+    assert body["health"]["database"] == "operational"
+
+    assert body["users"] is not None
+    assert body["sessions"] is not None
+    assert body["travel_records"] is not None
+
+    with Session(engine) as session:
+        assert session.get(InstanceSettings, 1) is None
+
+
+def test_admin_overview_preserves_diagnostics_when_settings_table_is_missing(
+    admin_settings_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, engine, settings = admin_settings_client
+
+    login_web(client, "admin")
+
+    InstanceSettings.__table__.drop(bind=engine)
+
+    response = client.get(ADMIN_OVERVIEW_URL)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+    body = response.json()
+
+    assert body["application"]["name"] == settings.app_name
+    assert body["health"]["database"] == "operational"
+
+    assert body["users"] is not None
+    assert body["sessions"] is not None
+    assert body["travel_records"] is not None
+
+    public_info = client.get("/api/v1/instance")
+
+    assert public_info.status_code == 503
+
+    admin_settings = client.get(ADMIN_SETTINGS_URL)
+
+    assert admin_settings.status_code == 503
+
+
+def test_admin_overview_instance_name_does_not_change_openapi_title(
+    admin_settings_client: tuple[TestClient, Engine, Settings],
+) -> None:
+    client, _, _ = admin_settings_client
+
+    original = client.get("/openapi.json")
+
+    assert original.status_code == 200
+
+    original_title = original.json()["info"]["title"]
+
+    login_web(client, "admin")
+
+    updated = client.patch(
+        ADMIN_SETTINGS_URL,
+        headers=ORIGIN,
+        json={
+            "instance_name": "Custom Travel Instance",
+        },
+    )
+
+    assert updated.status_code == 200
+
+    overview = client.get(ADMIN_OVERVIEW_URL)
+
+    assert overview.status_code == 200
+
+    assert (
+        overview.json()["application"]["name"]
+        == "Custom Travel Instance"
+    )
+
+    openapi = client.get("/openapi.json")
+
+    assert openapi.status_code == 200
+    assert openapi.json()["info"]["title"] == original_title
