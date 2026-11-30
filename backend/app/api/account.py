@@ -32,6 +32,12 @@ from app.services.continent_assignment_policy import (
 from app.services.user_continent_assignments import (
     UserContinentAssignmentsService,
 )
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+
+from app.repositories.personal_export import PersonalExportIntegrityError
+from app.schemas.personal_export import PersonalExport
+from app.services.personal_export import PersonalExportService
 
 router = APIRouter(
     prefix="/account",
@@ -282,3 +288,63 @@ def reset_my_continent_assignment(
     response.headers["Cache-Control"] = "no-store"
 
     return ContinentAssignmentResponse.model_validate(assignment)
+
+
+@router.get(
+    "/export",
+    response_model=PersonalExport,
+    responses={
+        401: {
+            "description": "Authentication required.",
+        },
+        500: {
+            "description": "Personal export could not be generated.",
+        },
+        503: {
+            "description": "Personal export temporarily unavailable.",
+        },
+    },
+)
+def export_my_data(
+    user: CurrentApiUser,
+    session: DatabaseSession,
+    response: Response,
+) -> PersonalExport:
+    """Download a versioned export of the authenticated user's travel data."""
+
+    user_id = user.id
+    engine = session.get_bind()
+
+    if not isinstance(engine, Engine):
+        raise RuntimeError("Personal export requires an engine-bound database session.")
+
+    service = PersonalExportService(
+        engine=engine,
+    )
+
+    try:
+        document = service.export(
+            user_id=user_id,
+        )
+
+    except PersonalExportIntegrityError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Personal export could not be generated.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except OperationalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Personal export temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    filename = f"beenaround-export-{document.exported_at.date().isoformat()}.json"
+
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+
+    return document

@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from pathlib import Path
 import json
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,21 @@ from app.models.user import User
 from app.models.user_preferences import UserPreferences
 from app.models.country import Country
 from app.models.user_continent_override import UserContinentOverride
+from app.schemas.personal_export import PersonalExport
+from datetime import date, time
+
+from app.models.airline import Airline
+from app.models.airport import Airport
+from app.models.city import City
+from app.models.city_visit import CityVisit
+from app.models.country_visit import CountryVisit
+from app.models.flight import Flight
+from app.models.residence import Residence
+from app.models.trip import Trip
+from app.models.trip_city_visit import TripCityVisit
+from app.models.trip_country_visit import TripCountryVisit
+from app.models.trip_flight import TripFlight
+from app.models.wishlist_entry import WishlistEntry
 from app.services.continent_assignment_policy import (
     CONTINENT_ASSIGNMENT_OPTIONS,
 )
@@ -28,6 +44,7 @@ TEST_PASSWORD = "correct-password-123"
 PASSWORD_URL = "/api/v1/account/me/change-password"
 NEW_PASSWORD = "updated-password-456"
 PREFERENCES_URL = "/api/v1/account/preferences"
+EXPORT_URL = "/api/v1/account/export"
 
 DEFAULT_PREFERENCES = {
     "appearance": "dark",
@@ -1693,3 +1710,713 @@ def test_continent_assignment_does_not_modify_global_catalog(
 
         assert country is not None
         assert country.continent == "Asia"
+
+
+def test_personal_export_requires_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 401
+
+
+def test_personal_export_empty_account(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+    document = PersonalExport.model_validate_json(response.content)
+
+    expected_filename = f"beenaround-export-{document.exported_at.date().isoformat()}.json"
+
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="{expected_filename}"'
+    )
+
+    assert response.json() == {
+        "format": "beenaround.personal-export",
+        "schema_version": 1,
+        "exported_at": response.json()["exported_at"],
+        "reference_data": {
+            "countries": [],
+            "cities": [],
+            "airports": [],
+            "airlines": [],
+        },
+        "data": {
+            "country_visits": [],
+            "city_visits": [],
+            "flights": [],
+            "trips": [],
+            "residences": [],
+            "wishlist_entries": [],
+            "trip_associations": {
+                "country_visits": [],
+                "city_visits": [],
+                "flights": [],
+            },
+            "preferences": DEFAULT_PREFERENCES,
+            "continent_overrides": [],
+        },
+    }
+
+    with Session(engine) as session:
+        assert session.scalars(select(UserPreferences)).all() == []
+
+
+def test_personal_export_with_mobile_authentication(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    headers = login_mobile(client)
+
+    response = client.get(
+        EXPORT_URL,
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+
+    document = PersonalExport.model_validate_json(response.content)
+
+    assert document.format == "beenaround.personal-export"
+    assert document.schema_version == 1
+
+
+def test_personal_export_preserves_only_current_user_preferences(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert user is not None
+        assert other_user is not None
+
+        session.add_all(
+            [
+                UserPreferences(
+                    user_id=user.id,
+                    appearance="light",
+                    language="en",
+                    distance_unit="mi",
+                    country_counting_system="un197",
+                ),
+                UserPreferences(
+                    user_id=other_user.id,
+                    appearance="system",
+                    language="en",
+                    distance_unit="km",
+                    country_counting_system="all_territories",
+                ),
+            ]
+        )
+
+        session.commit()
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    assert response.json()["data"]["preferences"] == {
+        "appearance": "light",
+        "language": "en",
+        "distance_unit": "mi",
+        "country_counting_system": "un197",
+    }
+
+
+@pytest.fixture
+def populated_export_client(
+    account_client: tuple[TestClient, Engine],
+) -> tuple[TestClient, Engine, dict[str, str]]:
+    """Create personal travel histories with shared and private references."""
+
+    client, engine = account_client
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert user is not None
+        assert other_user is not None
+
+        # An administrator must still export only their own data.
+        user.is_admin = True
+
+        session.add_all(
+            [
+                Country(
+                    code="PT",
+                    name="Portugal",
+                    alpha3_code="PRT",
+                    continent="EU",
+                ),
+                Country(
+                    code="ES",
+                    name="Spain",
+                    alpha3_code="ESP",
+                    continent="EU",
+                ),
+                Country(
+                    code="TR",
+                    name="Türkiye",
+                    alpha3_code="TUR",
+                    continent="AS",
+                ),
+                Country(
+                    code="JP",
+                    name="Japan",
+                    alpha3_code="JPN",
+                    continent="AS",
+                ),
+                Country(
+                    code="FR",
+                    name="France",
+                    alpha3_code="FRA",
+                    continent="EU",
+                ),
+            ]
+        )
+
+        session.flush()
+
+        session.add_all(
+            [
+                City(
+                    id=2267057,
+                    country_code="PT",
+                    name="Lisbon",
+                    ascii_name="Lisbon",
+                    latitude=38.71667,
+                    longitude=-9.13333,
+                    population=517802,
+                    feature_code="PPLC",
+                ),
+                City(
+                    id=3117735,
+                    country_code="ES",
+                    name="Madrid",
+                    ascii_name="Madrid",
+                    latitude=40.4165,
+                    longitude=-3.70256,
+                    feature_code="PPLC",
+                ),
+                City(
+                    id=1850147,
+                    country_code="JP",
+                    name="Tokyo",
+                    ascii_name="Tokyo",
+                    latitude=35.6895,
+                    longitude=139.69171,
+                    feature_code="PPLC",
+                ),
+                Airport(
+                    id=100,
+                    ident="LPPT",
+                    iata_code="LIS",
+                    icao_code="LPPT",
+                    name="Lisbon Airport",
+                    country_code="PT",
+                    source_country_code="PT",
+                    latitude=38.7742,
+                    longitude=-9.1342,
+                    timezone_id="Europe/Lisbon",
+                    type="large_airport",
+                    scheduled_service=True,
+                ),
+                Airport(
+                    id=200,
+                    ident="LEMD",
+                    iata_code="MAD",
+                    icao_code="LEMD",
+                    name="Madrid Airport",
+                    country_code="ES",
+                    source_country_code="ES",
+                    latitude=40.4983,
+                    longitude=-3.5676,
+                    timezone_id="Europe/Madrid",
+                    type="large_airport",
+                    scheduled_service=True,
+                ),
+                Airport(
+                    id=300,
+                    ident="RJTT",
+                    iata_code="HND",
+                    icao_code="RJTT",
+                    name="Tokyo Haneda Airport",
+                    country_code="JP",
+                    source_country_code="JP",
+                    type="large_airport",
+                    scheduled_service=True,
+                ),
+                Airline(
+                    id=10,
+                    name="TAP Air Portugal",
+                    iata_code="TP",
+                    icao_code="TAP",
+                    callsign="AIR PORTUGAL",
+                    country_name="Portugal",
+                    source_key="test-tap",
+                ),
+                Airline(
+                    id=20,
+                    name="Japan Airlines",
+                    iata_code="JL",
+                    icao_code="JAL",
+                    source_key="test-jal",
+                ),
+            ]
+        )
+
+        session.flush()
+
+        country_visit = CountryVisit(
+            user_id=user.id,
+            country_code="PT",
+            started_on=date(2025, 6, 1),
+            ended_on=date(2025, 6, 1),
+            started_on_precision="month",
+            ended_on_precision="month",
+        )
+
+        other_country_visit = CountryVisit(
+            user_id=other_user.id,
+            country_code="JP",
+            started_on=date(2024, 1, 1),
+            ended_on=date(2024, 1, 1),
+            started_on_precision="year",
+            ended_on_precision="year",
+        )
+
+        trip = Trip(
+            user_id=user.id,
+            name="Summer in Portugal",
+            description="Personal travel notes.",
+            started_on=date(2025, 6, 10),
+            ended_on=date(2025, 6, 15),
+            started_on_precision="day",
+            ended_on_precision="day",
+        )
+
+        empty_trip = Trip(
+            user_id=user.id,
+            name="Future adventure",
+        )
+
+        other_trip = Trip(
+            user_id=other_user.id,
+            name="Private foreign trip",
+        )
+
+        session.add_all(
+            [
+                country_visit,
+                other_country_visit,
+                trip,
+                empty_trip,
+                other_trip,
+            ]
+        )
+
+        session.flush()
+
+        city_visit = CityVisit(
+            user_id=user.id,
+            city_id=2267057,
+            country_visit_id=country_visit.id,
+            started_on=date(2025, 6, 10),
+            ended_on=date(2025, 6, 15),
+            started_on_precision="day",
+            ended_on_precision="day",
+        )
+
+        other_city_visit = CityVisit(
+            user_id=other_user.id,
+            city_id=1850147,
+            country_visit_id=other_country_visit.id,
+            started_on=date(2024, 3, 10),
+            ended_on=date(2024, 3, 15),
+            started_on_precision="day",
+            ended_on_precision="day",
+        )
+
+        flight = Flight(
+            user_id=user.id,
+            departure_airport_id=100,
+            arrival_airport_id=200,
+            airline_id=10,
+            flight_number="TP1010",
+            departure_on=date(2025, 6, 15),
+            departure_time=time(10, 30),
+            arrival_on=date(2025, 6, 15),
+            arrival_time=time(12, 45),
+            status="flown",
+            aircraft_type="Airbus A320",
+            aircraft_registration="CS-TEST",
+            seat="12A",
+            cabin_class="economy",
+            notes="Window seat.",
+        )
+
+        other_flight = Flight(
+            user_id=other_user.id,
+            departure_airport_id=300,
+            arrival_airport_id=100,
+            airline_id=20,
+            departure_on=date(2024, 3, 15),
+            status="flown",
+            notes="Private foreign flight.",
+        )
+
+        residence = Residence(
+            user_id=user.id,
+            country_code="PT",
+            city_id=2267057,
+            started_on=date(2020, 1, 1),
+            ended_on=date(2023, 12, 1),
+            started_on_precision="month",
+            ended_on_precision="month",
+            note="Previous residence.",
+        )
+
+        other_residence = Residence(
+            user_id=other_user.id,
+            country_code="JP",
+            city_id=1850147,
+            started_on=date(2018, 1, 1),
+            ended_on=date(2020, 1, 1),
+            started_on_precision="month",
+            ended_on_precision="month",
+        )
+
+        wishlist_entry = WishlistEntry(
+            user_id=user.id,
+            city_id=3117735,
+            note="Explore Madrid.",
+        )
+
+        other_wishlist_entry = WishlistEntry(
+            user_id=other_user.id,
+            country_code="JP",
+            note="Private wishlist.",
+        )
+
+        session.add_all(
+            [
+                city_visit,
+                other_city_visit,
+                flight,
+                other_flight,
+                residence,
+                other_residence,
+                wishlist_entry,
+                other_wishlist_entry,
+            ]
+        )
+
+        session.flush()
+
+        session.add_all(
+            [
+                TripCountryVisit(
+                    trip_id=trip.id,
+                    country_visit_id=country_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=trip.id,
+                    city_visit_id=city_visit.id,
+                ),
+                TripFlight(
+                    trip_id=trip.id,
+                    flight_id=flight.id,
+                ),
+                TripCountryVisit(
+                    trip_id=other_trip.id,
+                    country_visit_id=other_country_visit.id,
+                ),
+                TripCityVisit(
+                    trip_id=other_trip.id,
+                    city_visit_id=other_city_visit.id,
+                ),
+                TripFlight(
+                    trip_id=other_trip.id,
+                    flight_id=other_flight.id,
+                ),
+                UserContinentOverride(
+                    user_id=user.id,
+                    country_code="TR",
+                    continent="EU",
+                ),
+                UserContinentOverride(
+                    user_id=other_user.id,
+                    country_code="TR",
+                    continent="AS",
+                ),
+            ]
+        )
+
+        ids = {
+            "country_visit": str(country_visit.id),
+            "city_visit": str(city_visit.id),
+            "flight": str(flight.id),
+            "trip": str(trip.id),
+            "empty_trip": str(empty_trip.id),
+            "residence": str(residence.id),
+            "wishlist_entry": str(wishlist_entry.id),
+            "other_country_visit": str(other_country_visit.id),
+            "other_city_visit": str(other_city_visit.id),
+            "other_flight": str(other_flight.id),
+            "other_trip": str(other_trip.id),
+            "other_residence": str(other_residence.id),
+            "other_wishlist_entry": str(other_wishlist_entry.id),
+        }
+
+        session.commit()
+
+    return client, engine, ids
+
+
+def test_personal_export_complete_history(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    client, _, ids = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    document = PersonalExport.model_validate_json(response.content)
+
+    body = response.json()
+    data = body["data"]
+    references = body["reference_data"]
+
+    # Every personal record category is preserved.
+
+    expected_records = {
+        "country_visits": {ids["country_visit"]},
+        "city_visits": {ids["city_visit"]},
+        "flights": {ids["flight"]},
+        "trips": {ids["trip"], ids["empty_trip"]},
+        "residences": {ids["residence"]},
+        "wishlist_entries": {ids["wishlist_entry"]},
+    }
+
+    for collection, expected_ids in expected_records.items():
+        records = data[collection]
+
+        assert len(records) == len(expected_ids)
+        assert {record["id"] for record in records} == expected_ids
+
+        for record in records:
+            assert record["created_at"].endswith("Z")
+            assert record["updated_at"].endswith("Z")
+
+    # Original temporal precision is preserved.
+
+    country_visit = data["country_visits"][0]
+
+    assert country_visit["country_code"] == "PT"
+    assert country_visit["started_on"] == "2025-06-01"
+    assert country_visit["ended_on"] == "2025-06-01"
+    assert country_visit["started_on_precision"] == "month"
+    assert country_visit["ended_on_precision"] == "month"
+
+    city_visit = data["city_visits"][0]
+
+    assert city_visit["city_id"] == 2267057
+    assert city_visit["country_visit_id"] == ids["country_visit"]
+    assert city_visit["started_on"] == "2025-06-10"
+    assert city_visit["ended_on"] == "2025-06-15"
+    assert city_visit["started_on_precision"] == "day"
+
+    # Aviation metadata and local wall-clock times are preserved.
+
+    flight = data["flights"][0]
+
+    assert flight["departure_airport_id"] == 100
+    assert flight["arrival_airport_id"] == 200
+    assert flight["airline_id"] == 10
+    assert flight["airline_name"] is None
+    assert flight["flight_number"] == "TP1010"
+    assert flight["departure_on"] == "2025-06-15"
+    assert flight["departure_time"] == "10:30:00"
+    assert flight["arrival_on"] == "2025-06-15"
+    assert flight["arrival_time"] == "12:45:00"
+    assert flight["status"] == "flown"
+    assert flight["aircraft_type"] == "Airbus A320"
+    assert flight["aircraft_registration"] == "CS-TEST"
+    assert flight["seat"] == "12A"
+    assert flight["cabin_class"] == "economy"
+    assert flight["notes"] == "Window seat."
+
+    # Trips remain independent records.
+
+    trips = {trip["id"]: trip for trip in data["trips"]}
+
+    assert trips[ids["trip"]]["name"] == "Summer in Portugal"
+
+    empty_trip = trips[ids["empty_trip"]]
+
+    assert empty_trip["started_on"] is None
+    assert empty_trip["ended_on"] is None
+    assert empty_trip["started_on_precision"] is None
+    assert empty_trip["ended_on_precision"] is None
+
+    # Residences and wishlist entries retain their original fields.
+
+    residence = data["residences"][0]
+
+    assert residence["country_code"] == "PT"
+    assert residence["city_id"] == 2267057
+    assert residence["started_on"] == "2020-01-01"
+    assert residence["ended_on"] == "2023-12-01"
+    assert residence["started_on_precision"] == "month"
+    assert residence["note"] == "Previous residence."
+
+    wishlist_entry = data["wishlist_entries"][0]
+
+    assert wishlist_entry["city_id"] == 3117735
+    assert wishlist_entry["note"] == "Explore Madrid."
+
+    # Associations reference the exported personal records.
+
+    assert data["trip_associations"] == {
+        "country_visits": [
+            {
+                "trip_id": ids["trip"],
+                "country_visit_id": ids["country_visit"],
+            },
+        ],
+        "city_visits": [
+            {
+                "trip_id": ids["trip"],
+                "city_visit_id": ids["city_visit"],
+            },
+        ],
+        "flights": [
+            {
+                "trip_id": ids["trip"],
+                "flight_id": ids["flight"],
+            },
+        ],
+    }
+
+    assert data["continent_overrides"] == [
+        {
+            "country_code": "TR",
+            "continent": "EU",
+        },
+    ]
+
+    # Only the required catalog subset is included.
+
+    assert [country["code"] for country in references["countries"]] == ["ES", "PT", "TR"]
+
+    assert {city["id"] for city in references["cities"]} == {2267057, 3117735}
+
+    assert [airport["id"] for airport in references["airports"]] == [100, 200]
+
+    assert [airline["id"] for airline in references["airlines"]] == [10]
+
+    assert references["airlines"][0]["source_key"] == "test-tap"
+    assert references["airports"][0]["timezone_id"] == "Europe/Lisbon"
+
+    # Account, authentication and administrative fields are excluded.
+
+    forbidden_keys = {
+        "user_id",
+        "username",
+        "email",
+        "display_name",
+        "password_hash",
+        "credential_hash",
+        "is_admin",
+        "is_active",
+        "auth_sessions",
+        "access_token",
+        "refresh_token",
+        "instance_settings",
+    }
+
+    def assert_no_sensitive_fields(value: object) -> None:
+        if isinstance(value, dict):
+            assert forbidden_keys.isdisjoint(value.keys())
+
+            for child in value.values():
+                assert_no_sensitive_fields(child)
+
+        elif isinstance(value, list):
+            for child in value:
+                assert_no_sensitive_fields(child)
+
+    assert_no_sensitive_fields(body)
+
+    for name, record_id in ids.items():
+        if name.startswith("other_"):
+            assert record_id not in response.text
+
+    # The generated document can be parsed using the versioned contract.
+
+    assert document.model_dump(mode="json") == body
+
+
+def test_personal_export_rejects_cross_user_association(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    client, engine, ids = populated_export_client
+
+    # Simulate an inconsistent relationship bypassing application rules.
+
+    with Session(engine) as session:
+        session.add(
+            TripCountryVisit(
+                trip_id=UUID(ids["trip"]),
+                country_visit_id=UUID(ids["other_country_visit"]),
+            )
+        )
+
+        session.commit()
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 500
+    assert response.headers["cache-control"] == "no-store"
+    assert "content-disposition" not in response.headers
+
+    assert response.json() == {
+        "detail": "Personal export could not be generated.",
+    }
+
+    assert ids["other_country_visit"] not in response.text
