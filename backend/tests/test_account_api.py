@@ -35,6 +35,13 @@ from app.models.trip_city_visit import TripCityVisit
 from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
 from app.models.wishlist_entry import WishlistEntry
+from app.schemas.personal_import import (
+    PersonalImportDocumentError,
+    parse_personal_import,
+)
+from app.services.personal_import_validation import (
+    validate_personal_import,
+)
 from app.services.continent_assignment_policy import (
     CONTINENT_ASSIGNMENT_OPTIONS,
 )
@@ -2164,12 +2171,12 @@ def populated_export_client(
                 UserContinentOverride(
                     user_id=user.id,
                     country_code="TR",
-                    continent="EU",
+                    continent="Europe",
                 ),
                 UserContinentOverride(
                     user_id=other_user.id,
                     country_code="TR",
-                    continent="AS",
+                    continent="Asia",
                 ),
             ]
         )
@@ -2330,7 +2337,7 @@ def test_personal_export_complete_history(
     assert data["continent_overrides"] == [
         {
             "country_code": "TR",
-            "continent": "EU",
+            "continent": "Europe",
         },
     ]
 
@@ -2542,3 +2549,116 @@ def test_personal_export_uses_portable_identities(
     assert repeated_response.status_code == 200
     assert repeated_response.json()["data"] == data
     assert repeated_response.json()["reference_data"] == (response.json()["reference_data"])
+
+
+def test_personal_import_accepts_native_export(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    """A native personal export must be accepted by the import pipeline."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    document = parse_personal_import(response.content)
+
+    validate_personal_import(document)
+
+    assert document == PersonalExport.model_validate_json(
+        response.content,
+    )
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_error"),
+    [
+        (
+            "duplicate_record",
+            "Duplicate identity in country visits.",
+        ),
+        (
+            "missing_reference",
+            "Missing city reference for a city visit.",
+        ),
+        (
+            "non_canonical_date",
+            "Non-canonical record in country visits",
+        ),
+        (
+            "invalid_association",
+            "Invalid trip flight association.",
+        ),
+        (
+            "invalid_flight_status",
+            "Invalid record in flights",
+        ),
+        (
+            "duplicate_wishlist_destination",
+            "Duplicate identity in wishlist destinations.",
+        ),
+    ],
+)
+def test_personal_import_rejects_invalid_document(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+    scenario: str,
+    expected_error: str,
+) -> None:
+    """Reject inconsistent native documents before import planning."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+    data = payload["data"]
+
+    if scenario == "duplicate_record":
+        data["country_visits"].append(data["country_visits"][0].copy())
+
+    elif scenario == "missing_reference":
+        data["city_visits"][0]["city_id"] = 999_999_999
+
+    elif scenario == "non_canonical_date":
+        visit = data["country_visits"][0]
+
+        visit["started_on"] = "2000-01-15"
+        visit["started_on_precision"] = "month"
+
+    elif scenario == "invalid_association":
+        data["trip_associations"]["flights"][0]["flight_id"] = str(uuid4())
+
+    elif scenario == "invalid_flight_status":
+        data["flights"][0]["status"] = "invalid"
+
+    elif scenario == "duplicate_wishlist_destination":
+        duplicate = data["wishlist_entries"][0].copy()
+        duplicate["id"] = str(uuid4())
+
+        data["wishlist_entries"].append(duplicate)
+
+    else:
+        pytest.fail(f"Unknown test scenario: {scenario}")
+
+    document = parse_personal_import(json.dumps(payload).encode("utf-8"))
+
+    with pytest.raises(
+        PersonalImportDocumentError,
+        match=expected_error,
+    ):
+        validate_personal_import(document)
