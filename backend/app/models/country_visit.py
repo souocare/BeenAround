@@ -1,20 +1,35 @@
+"""Individual country visits belonging to users."""
+
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, String, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
-from app.domain.visit_date_constraints import precision_check, range_check
 
 from app.db.base import Base
-from app.db.mixins import TimestampMixin
+from app.db.mixins import PortableIdentityMixin, TimestampMixin
+from app.domain.visit_date_constraints import precision_check, range_check
 
 
-class CountryVisit(TimestampMixin, Base):
+class CountryVisit(PortableIdentityMixin, TimestampMixin, Base):
     """A user's individual visit to a country."""
 
     __tablename__ = "country_visits"
 
     __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "portable_id",
+            name="uq_country_visits_user_portable_id",
+        ),
         CheckConstraint(
             precision_check("started_on", "started_on_precision"),
             name="ck_country_visits_start_precision",

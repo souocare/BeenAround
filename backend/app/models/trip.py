@@ -10,24 +10,30 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import TimestampMixin
+from app.db.mixins import PortableIdentityMixin, TimestampMixin
 from app.domain.visit_date_constraints import (
     optional_range_check,
     precision_check,
 )
 
 
-class Trip(TimestampMixin, Base):
+class Trip(PortableIdentityMixin, TimestampMixin, Base):
     """A user-owned journey that may organize independent travel records."""
 
     __tablename__ = "trips"
 
     __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "portable_id",
+            name="uq_trips_user_portable_id",
+        ),
         CheckConstraint(
             "length(trim(name)) > 0",
             name="ck_trips_name_not_blank",

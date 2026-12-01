@@ -363,8 +363,11 @@ def test_visit_precision_constraints_enforce_valid_ranges(
                 },
             )
 
+        visit_id = uuid4().hex
+
         parameters = {
-            "id": uuid4().hex,
+            "id": visit_id,
+            "portable_id": visit_id,
             "user_id": user_id,
             "country_code": country_code,
             "started_on": started_on,
@@ -377,6 +380,7 @@ def test_visit_precision_constraints_enforce_valid_ranges(
             """
             INSERT INTO country_visits (
                 id,
+                portable_id,
                 user_id,
                 country_code,
                 started_on,
@@ -386,6 +390,7 @@ def test_visit_precision_constraints_enforce_valid_ranges(
             )
             VALUES (
                 :id,
+                :portable_id,
                 :user_id,
                 :country_code,
                 :started_on,
@@ -564,11 +569,13 @@ def test_visit_precision_downgrade_converts_partial_end_dates(
                 )
 
             # Table and column names are fixed by the test parametrization.
+            # Table and column names are fixed by the test parametrization.
             connection.execute(
                 text(
                     f"""
                     INSERT INTO {table} (
                         id,
+                        portable_id,
                         user_id,
                         {destination_column},
                         started_on,
@@ -578,6 +585,7 @@ def test_visit_precision_downgrade_converts_partial_end_dates(
                     )
                     VALUES (
                         :id,
+                        :portable_id,
                         :user_id,
                         :destination,
                         :started_on,
@@ -589,6 +597,7 @@ def test_visit_precision_downgrade_converts_partial_end_dates(
                 ),
                 {
                     "id": visit_id,
+                    "portable_id": visit_id,
                     "user_id": user_id,
                     "destination": destination_value,
                     "started_on": "2024-08-20",

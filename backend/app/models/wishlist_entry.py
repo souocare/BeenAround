@@ -8,21 +8,27 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    Uuid,
     Text,
+    UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import TimestampMixin
+from app.db.mixins import PortableIdentityMixin, TimestampMixin
 
 
-class WishlistEntry(TimestampMixin, Base):
+class WishlistEntry(PortableIdentityMixin, TimestampMixin, Base):
     """A country or city a user explicitly wishes to visit."""
 
     __tablename__ = "wishlist_entries"
 
     __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "portable_id",
+            name="uq_wishlist_entries_user_portable_id",
+        ),
         CheckConstraint(
             "("
             "country_code IS NOT NULL AND city_id IS NULL"

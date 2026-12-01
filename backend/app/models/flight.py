@@ -12,20 +12,26 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.mixins import TimestampMixin
+from app.db.mixins import PortableIdentityMixin, TimestampMixin
 
 
-class Flight(TimestampMixin, Base):
+class Flight(PortableIdentityMixin, TimestampMixin, Base):
     """A flight segment recorded by a BeenAround user."""
 
     __tablename__ = "flights"
 
     __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "portable_id",
+            name="uq_flights_user_portable_id",
+        ),
         CheckConstraint(
             "departure_airport_id != arrival_airport_id",
             name="ck_flights_distinct_airports",
