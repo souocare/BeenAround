@@ -38,6 +38,7 @@ from sqlalchemy.exc import OperationalError
 from app.repositories.personal_export import PersonalExportIntegrityError
 from app.schemas.personal_export import PersonalExport
 from app.services.personal_export import PersonalExportService
+from app.api.personal_import import router as personal_import_router
 
 router = APIRouter(
     prefix="/account",
@@ -348,3 +349,6 @@ def export_my_data(
     response.headers["X-Content-Type-Options"] = "nosniff"
 
     return document
+
+
+router.include_router(personal_import_router)

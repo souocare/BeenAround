@@ -36,6 +36,12 @@ from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
 from app.models.wishlist_entry import WishlistEntry
 from app.repositories.personal_import import PersonalImportRepository
+from app.repositories.personal_import import PersonalImportRepository
+from app.services.personal_import_plan import PersonalImportPlan
+from app.repositories.personal_import import (
+    PersonalImportIntegrityError,
+    PersonalImportRepository,
+)
 from app.services.personal_import_plan import (
     PersonalImportConflictCode,
     PersonalImportRecordKind,
@@ -77,7 +83,19 @@ DEFAULT_PREFERENCES = {
     "country_counting_system": "un195",
 }
 CONTINENT_ASSIGNMENTS_URL = "/api/v1/account/continent-assignments"
+IMPORT_PREVIEW_URL = "/api/v1/account/import/preview"
+IMPORT_URL = "/api/v1/account/import"
 
+IMPORT_PREVIEW_TOKEN_HEADER = "X-Import-Preview-Token"
+
+IMPORT_RECORD_COLLECTIONS = (
+    "country_visits",
+    "city_visits",
+    "flights",
+    "trips",
+    "residences",
+    "wishlist_entries",
+)
 ORIGIN = {"Origin": "http://testserver"}
 
 
@@ -202,6 +220,62 @@ def login_mobile(
     return {
         "Authorization": f"Bearer {response.json()['access_token']}",
     }
+
+
+def _preview_personal_import(
+    client: TestClient,
+    content: bytes,
+    *,
+    include_preferences: bool = False,
+):
+    """Submit a native document for import analysis."""
+
+    return client.post(
+        IMPORT_PREVIEW_URL,
+        params={
+            "include_preferences": include_preferences,
+        },
+        content=content,
+        headers={
+            **ORIGIN,
+            "Content-Type": "application/json",
+        },
+    )
+
+
+def _confirm_personal_import(
+    client: TestClient,
+    content: bytes,
+    *,
+    preview_token: str,
+    include_preferences: bool = False,
+):
+    """Confirm a previously analyzed native import."""
+
+    return client.post(
+        IMPORT_URL,
+        params={
+            "include_preferences": include_preferences,
+        },
+        content=content,
+        headers={
+            **ORIGIN,
+            "Content-Type": "application/json",
+            IMPORT_PREVIEW_TOKEN_HEADER: preview_token,
+        },
+    )
+
+
+def _export_personal_data(
+    client: TestClient,
+) -> dict:
+    """Return the authenticated user's exported personal data."""
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    return response.json()["data"]
 
 
 def test_get_account_requires_authentication(
@@ -3051,3 +3125,396 @@ def test_personal_import_preserves_natural_wishlist_identity(
     assert plan.wishlist_entries.new_count == 0
 
     assert imported_entry.id in plan.wishlist_entries.unchanged
+
+
+def test_personal_import_restores_history_across_accounts(
+    populated_export_client,
+) -> None:
+    """Restore portable history without replacing existing user data."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    source_response = client.get(EXPORT_URL)
+
+    assert source_response.status_code == 200
+
+    content = source_response.content
+    source = source_response.json()["data"]
+
+    # Use a destination account without independent residences,
+    # allowing the complete source history to be restored.
+    with Session(engine) as session:
+        destination_user = session.scalar(
+            select(User).where(
+                User.username == "anotheruser",
+            )
+        )
+
+        assert destination_user is not None
+
+        residences = session.scalars(
+            select(Residence).where(
+                Residence.user_id == destination_user.id,
+            )
+        ).all()
+
+        for residence in residences:
+            session.delete(residence)
+
+        session.commit()
+
+    client.cookies.clear()
+
+    login_web(
+        client,
+        username="anotheruser",
+    )
+
+    before = _export_personal_data(client)
+
+    preview_response = _preview_personal_import(
+        client,
+        content,
+        include_preferences=True,
+    )
+
+    assert preview_response.status_code == 200, preview_response.text
+
+    preview = preview_response.json()
+
+    assert preview["can_import"]
+    assert preview["has_changes"]
+    assert preview["preview_token"]
+    assert preview["catalog_issues"] == []
+    assert preview["conflicts"] == []
+
+    # Preview must not modify the destination account.
+    assert _export_personal_data(client) == before
+
+    response = _confirm_personal_import(
+        client,
+        content,
+        preview_token=preview["preview_token"],
+        include_preferences=True,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["summary"] == preview["summary"]
+
+    after = _export_personal_data(client)
+
+    for collection in IMPORT_RECORD_COLLECTIONS:
+        expected = {record["id"]: record for record in before[collection]}
+
+        expected.update({record["id"]: record for record in source[collection]})
+
+        actual = {record["id"]: record for record in after[collection]}
+
+        assert actual == expected, collection
+
+    for collection in (
+        "country_visits",
+        "city_visits",
+        "flights",
+    ):
+        expected = {
+            tuple(sorted(record.items()))
+            for record in (
+                before["trip_associations"][collection] + source["trip_associations"][collection]
+            )
+        }
+
+        actual = {
+            tuple(sorted(record.items())) for record in after["trip_associations"][collection]
+        }
+
+        assert actual == expected, collection
+
+    assert after["preferences"] == source["preferences"]
+
+    expected_overrides = {
+        record["country_code"]: record["continent"] for record in before["continent_overrides"]
+    }
+
+    expected_overrides.update(
+        {record["country_code"]: record["continent"] for record in source["continent_overrides"]}
+    )
+
+    assert {
+        record["country_code"]: record["continent"] for record in after["continent_overrides"]
+    } == expected_overrides
+
+    # Reimporting the same document must be a no-op.
+    repeated_response = _preview_personal_import(
+        client,
+        content,
+        include_preferences=True,
+    )
+
+    assert repeated_response.status_code == 200
+
+    repeated = repeated_response.json()
+
+    assert repeated["can_import"]
+    assert not repeated["has_changes"]
+    assert repeated["summary"]["new_records"] == 0
+    assert repeated["summary"]["new_associations"] == 0
+    assert repeated["summary"]["conflicting_records"] == 0
+
+    repeated_confirmation = _confirm_personal_import(
+        client,
+        content,
+        preview_token=repeated["preview_token"],
+        include_preferences=True,
+    )
+
+    assert repeated_confirmation.status_code == 200
+
+    assert _export_personal_data(client) == after
+
+    # The source account must remain completely unchanged.
+    client.cookies.clear()
+
+    login_web(client)
+
+    assert _export_personal_data(client) == source
+
+
+def test_personal_import_rejects_stale_preview(
+    populated_export_client,
+) -> None:
+    """Reject confirmation after the destination history changes."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    source_response = client.get(EXPORT_URL)
+
+    assert source_response.status_code == 200
+
+    content = source_response.content
+
+    preview_response = _preview_personal_import(
+        client,
+        content,
+    )
+
+    assert preview_response.status_code == 200
+
+    preview = preview_response.json()
+
+    assert preview["can_import"]
+
+    # Add an unrelated trip after the preview.
+    with Session(engine) as session:
+        user = session.scalar(
+            select(User).where(
+                User.username == "goncalo",
+            )
+        )
+
+        assert user is not None
+
+        session.add(
+            Trip(
+                user_id=user.id,
+                name="Created after import preview",
+            )
+        )
+
+        session.commit()
+
+    before_confirmation = _export_personal_data(client)
+
+    response = _confirm_personal_import(
+        client,
+        content,
+        preview_token=preview["preview_token"],
+    )
+
+    assert response.status_code == 409, response.text
+
+    assert response.json()["detail"]["code"] == "stale_preview"
+
+    assert _export_personal_data(client) == before_confirmation
+
+
+def test_personal_import_rolls_back_all_changes(
+    populated_export_client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rollback every imported record if persistence fails."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    source_response = client.get(EXPORT_URL)
+
+    assert source_response.status_code == 200
+
+    payload = source_response.json()
+
+    # Introduce a new portable trip without changing existing records.
+    new_trip = {
+        **payload["data"]["trips"][0],
+        "id": str(uuid4()),
+        "name": "Import rollback test",
+    }
+
+    payload["data"]["trips"].append(new_trip)
+
+    content = json.dumps(payload).encode("utf-8")
+
+    before = _export_personal_data(client)
+
+    preview_response = _preview_personal_import(
+        client,
+        content,
+    )
+
+    assert preview_response.status_code == 200
+
+    preview = preview_response.json()
+
+    assert preview["can_import"]
+    assert preview["summary"]["new_records"] == 1
+
+    original_persist_plan = PersonalImportRepository.persist_plan
+
+    def failing_persist_plan(
+        self: PersonalImportRepository,
+        *,
+        user_id,
+        plan: PersonalImportPlan,
+    ) -> None:
+        original_persist_plan(
+            self,
+            user_id=user_id,
+            plan=plan,
+        )
+
+        raise PersonalImportIntegrityError("Simulated import persistence failure.")
+
+    monkeypatch.setattr(
+        PersonalImportRepository,
+        "persist_plan",
+        failing_persist_plan,
+    )
+
+    response = _confirm_personal_import(
+        client,
+        content,
+        preview_token=preview["preview_token"],
+    )
+
+    assert response.status_code == 500, response.text
+
+    assert response.json()["detail"] == ("Personal import could not be completed.")
+
+    assert _export_personal_data(client) == before
+
+
+def test_personal_import_blocks_independent_residence_overlap(
+    populated_export_client,
+) -> None:
+    """Reject a new residence overlapping independent local history."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    source_response = client.get(EXPORT_URL)
+
+    assert source_response.status_code == 200
+
+    payload = source_response.json()
+
+    residence = payload["data"]["residences"][0]
+
+    imported_residence = {
+        **residence,
+        "id": str(uuid4()),
+    }
+
+    # The source document contains only the new residence.
+    # The original residence remains an independent local record.
+    payload["data"]["residences"] = [
+        imported_residence,
+    ]
+
+    content = json.dumps(payload).encode("utf-8")
+
+    before = _export_personal_data(client)
+
+    response = _preview_personal_import(
+        client,
+        content,
+    )
+
+    assert response.status_code == 200, response.text
+
+    preview = response.json()
+
+    assert not preview["can_import"]
+    assert preview["preview_token"] is None
+
+    assert any(
+        conflict["kind"] == "residence"
+        and conflict["code"] == "residence_overlap"
+        and conflict["source_id"] == imported_residence["id"]
+        for conflict in preview["conflicts"]
+    )
+
+    assert _export_personal_data(client) == before
+
+
+def test_personal_import_requires_authentication_and_csrf(
+    account_client,
+) -> None:
+    """Protect import endpoints with authentication and Web CSRF."""
+
+    client, _ = account_client
+
+    content = b"{}"
+
+    unauthenticated_preview = _preview_personal_import(
+        client,
+        content,
+    )
+
+    assert unauthenticated_preview.status_code == 401
+
+    unauthenticated_confirmation = _confirm_personal_import(
+        client,
+        content,
+        preview_token="a" * 64,
+    )
+
+    assert unauthenticated_confirmation.status_code == 401
+
+    login_web(client)
+
+    missing_origin = client.post(
+        IMPORT_PREVIEW_URL,
+        content=content,
+        headers={
+            "Content-Type": "application/json",
+        },
+    )
+
+    assert missing_origin.status_code == 403
+
+    missing_confirmation_origin = client.post(
+        IMPORT_URL,
+        content=content,
+        headers={
+            "Content-Type": "application/json",
+            IMPORT_PREVIEW_TOKEN_HEADER: "a" * 64,
+        },
+    )
+
+    assert missing_confirmation_origin.status_code == 403
