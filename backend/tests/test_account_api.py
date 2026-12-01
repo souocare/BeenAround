@@ -35,6 +35,13 @@ from app.models.trip_city_visit import TripCityVisit
 from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
 from app.models.wishlist_entry import WishlistEntry
+from app.repositories.personal_import import PersonalImportRepository
+from app.services.personal_import_references import (
+    CatalogReferenceKind,
+    CatalogResolutionIssue,
+    CatalogResolutionIssueCode,
+    PersonalImportReferenceResolver,
+)
 from app.schemas.personal_import import (
     PersonalImportDocumentError,
     parse_personal_import,
@@ -2662,3 +2669,153 @@ def test_personal_import_rejects_invalid_document(
         match=expected_error,
     ):
         validate_personal_import(document)
+
+
+def test_personal_import_resolves_native_catalog_references(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    """Resolve the catalog references of a native personal export."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    document = parse_personal_import(response.content)
+
+    validate_personal_import(document)
+
+    with Session(engine) as session:
+        resolver = PersonalImportReferenceResolver(
+            PersonalImportRepository(session),
+        )
+
+        result = resolver.resolve(
+            document,
+            include_preferences=True,
+        )
+
+    assert result.is_resolved
+    assert result.issues == ()
+
+    assert result.references.countries == {
+        record.code: record.code for record in document.reference_data.countries
+    }
+
+    assert result.references.cities == {
+        record.id: record.id for record in document.reference_data.cities
+    }
+
+    assert result.references.airports == {
+        record.id: record.id for record in document.reference_data.airports
+    }
+
+    assert result.references.airlines == {
+        record.id: record.id for record in document.reference_data.airlines
+    }
+
+
+def test_personal_import_resolves_different_airline_ids(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    """Airline resolution must not depend on source database IDs."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    airline = payload["reference_data"]["airlines"][0]
+
+    local_id = airline["id"]
+    source_id = 999_999_999
+
+    airline["id"] = source_id
+
+    for flight in payload["data"]["flights"]:
+        if flight["airline_id"] == local_id:
+            flight["airline_id"] = source_id
+
+    document = parse_personal_import(
+        json.dumps(payload).encode("utf-8"),
+    )
+
+    validate_personal_import(document)
+
+    with Session(engine) as session:
+        resolver = PersonalImportReferenceResolver(
+            PersonalImportRepository(session),
+        )
+
+        result = resolver.resolve(document)
+
+    assert result.is_resolved
+    assert result.references.airlines[source_id] == local_id
+    assert local_id not in result.references.airlines
+
+
+def test_personal_import_rejects_incompatible_catalog_identity(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    """A matching catalog ID alone must not establish identity."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    airport = payload["reference_data"]["airports"][0]
+
+    airport_id = airport["id"]
+    airport["ident"] = "IMPORT-TEST-MISMATCH"
+
+    document = parse_personal_import(
+        json.dumps(payload).encode("utf-8"),
+    )
+
+    validate_personal_import(document)
+
+    with Session(engine) as session:
+        resolver = PersonalImportReferenceResolver(
+            PersonalImportRepository(session),
+        )
+
+        result = resolver.resolve(document)
+
+    assert not result.is_resolved
+
+    assert (
+        CatalogResolutionIssue(
+            kind=CatalogReferenceKind.AIRPORT,
+            source_id=airport_id,
+            code=CatalogResolutionIssueCode.IDENTITY_MISMATCH,
+        )
+        in result.issues
+    )
+
+    assert airport_id not in result.references.airports
