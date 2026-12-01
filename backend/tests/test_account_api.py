@@ -3,7 +3,7 @@
 from collections.abc import Generator
 from pathlib import Path
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -2396,8 +2396,24 @@ def test_personal_export_rejects_cross_user_association(
     client, engine, ids = populated_export_client
 
     # Simulate an inconsistent relationship bypassing application rules.
+    # Both users own records with the same portable identity.
 
     with Session(engine) as session:
+        country_visit = session.get(
+            CountryVisit,
+            UUID(ids["country_visit"]),
+        )
+
+        other_country_visit = session.get(
+            CountryVisit,
+            UUID(ids["other_country_visit"]),
+        )
+
+        assert country_visit is not None
+        assert other_country_visit is not None
+
+        other_country_visit.portable_id = country_visit.portable_id
+
         session.add(
             TripCountryVisit(
                 trip_id=UUID(ids["trip"]),
@@ -2420,3 +2436,109 @@ def test_personal_export_rejects_cross_user_association(
     }
 
     assert ids["other_country_visit"] not in response.text
+
+
+def test_personal_export_uses_portable_identities(
+    populated_export_client: tuple[
+        TestClient,
+        Engine,
+        dict[str, str],
+    ],
+) -> None:
+    """Export portable identities without exposing internal record IDs."""
+
+    client, engine, ids = populated_export_client
+
+    record_models = {
+        "country_visit": CountryVisit,
+        "city_visit": CityVisit,
+        "flight": Flight,
+        "trip": Trip,
+        "empty_trip": Trip,
+        "residence": Residence,
+        "wishlist_entry": WishlistEntry,
+    }
+
+    portable_ids = {name: str(uuid4()) for name in record_models}
+
+    # Simulate records imported from another BeenAround instance.
+
+    with Session(engine) as session:
+        for name, model in record_models.items():
+            record = session.get(model, UUID(ids[name]))
+
+            assert record is not None
+
+            record.portable_id = UUID(portable_ids[name])
+
+        session.commit()
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200, response.text
+
+    document = PersonalExport.model_validate_json(response.content)
+
+    assert document.schema_version == 1
+
+    data = response.json()["data"]
+
+    expected_records = {
+        "country_visits": {portable_ids["country_visit"]},
+        "city_visits": {portable_ids["city_visit"]},
+        "flights": {portable_ids["flight"]},
+        "trips": {
+            portable_ids["trip"],
+            portable_ids["empty_trip"],
+        },
+        "residences": {portable_ids["residence"]},
+        "wishlist_entries": {portable_ids["wishlist_entry"]},
+    }
+
+    for collection, expected_ids in expected_records.items():
+        records = data[collection]
+
+        assert len(records) == len(expected_ids)
+        assert {record["id"] for record in records} == expected_ids
+
+    # City-to-country visit relationships use portable identities.
+
+    assert data["city_visits"][0]["country_visit_id"] == (portable_ids["country_visit"])
+
+    # Both endpoints of every trip association are translated.
+
+    assert data["trip_associations"] == {
+        "country_visits": [
+            {
+                "trip_id": portable_ids["trip"],
+                "country_visit_id": portable_ids["country_visit"],
+            },
+        ],
+        "city_visits": [
+            {
+                "trip_id": portable_ids["trip"],
+                "city_visit_id": portable_ids["city_visit"],
+            },
+        ],
+        "flights": [
+            {
+                "trip_id": portable_ids["trip"],
+                "flight_id": portable_ids["flight"],
+            },
+        ],
+    }
+
+    # Internal identities and other users' records are never exported.
+
+    for internal_id in ids.values():
+        assert internal_id not in response.text
+
+    # Exporting again preserves the same portable identities and data.
+
+    repeated_response = client.get(EXPORT_URL)
+
+    assert repeated_response.status_code == 200
+    assert repeated_response.json()["data"] == data
+    assert repeated_response.json()["reference_data"] == (response.json()["reference_data"])

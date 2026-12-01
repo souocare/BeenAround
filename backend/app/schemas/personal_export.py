@@ -122,7 +122,11 @@ class ExportReferenceData(ExportModel):
 
 
 class ExportRecord(ExportModel):
-    """Common identity and historical metadata of personal records."""
+    """Common portable identity and historical metadata of personal records.
+
+    The exported ID is stable across accounts and BeenAround instances.
+    It does not necessarily match the internal database primary key.
+    """
 
     id: UUID
     created_at: ExportTimestamp
