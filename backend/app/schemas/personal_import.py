@@ -16,6 +16,7 @@ MAX_IMPORT_BYTES = 20 * 1024 * 1024
 MAX_IMPORT_PERSONAL_RECORDS = 50_000
 MAX_IMPORT_ASSOCIATIONS = 100_000
 MAX_IMPORT_REFERENCE_RECORDS = 100_000
+MAX_IMPORT_RESIDENCES = 500
 
 
 class PersonalImportDocumentError(ValueError):
@@ -96,6 +97,8 @@ def _validate_document_limits(
         raise PersonalImportDocumentError(
             "The import document contains too many reference records."
         )
+    if len(data.residences) > MAX_IMPORT_RESIDENCES:
+        raise PersonalImportDocumentError("The import document contains too many residences.")
 
 
 def parse_personal_import(

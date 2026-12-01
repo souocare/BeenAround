@@ -36,6 +36,16 @@ from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
 from app.models.wishlist_entry import WishlistEntry
 from app.repositories.personal_import import PersonalImportRepository
+from app.services.personal_import_plan import (
+    PersonalImportConflictCode,
+    PersonalImportRecordKind,
+)
+from app.services.personal_import_planning import (
+    build_personal_import_plan,
+)
+from app.services.personal_import_remapping import (
+    remap_personal_import,
+)
 from app.services.personal_import_references import (
     CatalogReferenceKind,
     CatalogResolutionIssue,
@@ -2819,3 +2829,225 @@ def test_personal_import_rejects_incompatible_catalog_identity(
     )
 
     assert airport_id not in result.references.airports
+
+
+def test_personal_import_plans_new_history(
+    populated_export_client,
+) -> None:
+    """Plan a complete import into an empty personal history."""
+
+    client, engine, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200
+
+    document = parse_personal_import(response.content)
+
+    validate_personal_import(document)
+
+    with Session(engine) as session:
+        resolution = PersonalImportReferenceResolver(
+            PersonalImportRepository(session),
+        ).resolve(
+            document,
+            include_preferences=True,
+        )
+
+    assert resolution.is_resolved
+
+    source = remap_personal_import(
+        document.data,
+        resolution,
+        include_preferences=True,
+    )
+
+    existing = source.model_copy(
+        update={
+            "country_visits": [],
+            "city_visits": [],
+            "flights": [],
+            "trips": [],
+            "residences": [],
+            "wishlist_entries": [],
+            "trip_associations": source.trip_associations.model_copy(
+                update={
+                    "country_visits": [],
+                    "city_visits": [],
+                    "flights": [],
+                },
+            ),
+            "continent_overrides": [],
+        },
+    )
+
+    plan = build_personal_import_plan(
+        source,
+        existing,
+        include_preferences=True,
+    )
+
+    assert plan.can_import
+    assert plan.has_changes
+
+    assert plan.new_record_count == sum(
+        (
+            len(source.country_visits),
+            len(source.city_visits),
+            len(source.flights),
+            len(source.trips),
+            len(source.residences),
+            len(source.wishlist_entries),
+        )
+    )
+
+    assert plan.unchanged_record_count == 0
+
+    assert plan.new_associations == source.trip_associations
+
+    assert plan.conflicts == ()
+
+
+def test_personal_import_plans_equivalent_history_as_unchanged(
+    populated_export_client,
+) -> None:
+    """Reimporting equivalent portable records must be a no-op."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200
+
+    document = parse_personal_import(response.content)
+
+    source = document.data
+
+    plan = build_personal_import_plan(
+        source,
+        source,
+        include_preferences=True,
+    )
+
+    assert plan.can_import
+    assert not plan.has_changes
+
+    assert plan.new_record_count == 0
+    assert plan.new_association_count == 0
+
+    assert plan.unchanged_record_count == sum(
+        (
+            len(source.country_visits),
+            len(source.city_visits),
+            len(source.flights),
+            len(source.trips),
+            len(source.residences),
+            len(source.wishlist_entries),
+        )
+    )
+
+    assert plan.conflicts == ()
+    assert plan.warnings == ()
+
+
+def test_personal_import_detects_portable_identity_conflict(
+    populated_export_client,
+) -> None:
+    """Different content under the same portable ID blocks import."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200
+
+    document = parse_personal_import(response.content)
+
+    existing = document.data
+
+    trip = existing.trips[0]
+
+    modified_trip = trip.model_copy(
+        update={
+            "name": f"{trip.name} - modified",
+        },
+    )
+
+    source = existing.model_copy(
+        update={
+            "trips": [
+                modified_trip,
+                *existing.trips[1:],
+            ],
+        },
+    )
+
+    plan = build_personal_import_plan(
+        source,
+        existing,
+    )
+
+    assert not plan.can_import
+
+    assert len(plan.conflicts) == 1
+
+    conflict = plan.conflicts[0]
+
+    assert conflict.kind == PersonalImportRecordKind.TRIP
+    assert conflict.source_id == trip.id
+    assert conflict.existing_id == trip.id
+
+    assert conflict.code == PersonalImportConflictCode.RECORD_CONTENT_MISMATCH
+
+
+def test_personal_import_preserves_natural_wishlist_identity(
+    populated_export_client,
+) -> None:
+    """Equivalent wishlist destinations must not be duplicated."""
+
+    client, _, _ = populated_export_client
+
+    login_web(client)
+
+    response = client.get(EXPORT_URL)
+
+    assert response.status_code == 200
+
+    document = parse_personal_import(response.content)
+
+    existing = document.data
+
+    entry = existing.wishlist_entries[0]
+
+    imported_entry = entry.model_copy(
+        update={
+            "id": uuid4(),
+        },
+    )
+
+    source = existing.model_copy(
+        update={
+            "wishlist_entries": [
+                imported_entry,
+                *existing.wishlist_entries[1:],
+            ],
+        },
+    )
+
+    plan = build_personal_import_plan(
+        source,
+        existing,
+    )
+
+    assert plan.can_import
+    assert not plan.has_changes
+
+    assert plan.wishlist_entries.new_count == 0
+
+    assert imported_entry.id in plan.wishlist_entries.unchanged
