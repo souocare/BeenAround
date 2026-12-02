@@ -1,0 +1,39 @@
+# Flutter generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Native platforms
+android/
+ios/
+macos/
+linux/
+windows/
+
+# Development
+test/
+integration_test/
+tool/
+
+# IDE
+.idea/
+.vscode/
+**/*.iml
+
+# Secrets
+.env
+.env.*
+**/*.pem
+**/*.key
+**/*.jks
+**/*.keystore
+
+# Miscellaneous
+.git/
+.DS_Store
+**/.DS_Store

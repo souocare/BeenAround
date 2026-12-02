@@ -1,0 +1,86 @@
+name: beenaround
+
+x-backend-common: &backend-common
+  image: beenaround-backend:0.1.0
+
+  env_file:
+    - ${BEENAROUND_ENV_FILE:-.env}
+
+  environment:
+    BEENAROUND_DATABASE_URL: sqlite:////data/beenaround.db
+
+  volumes:
+    - ${BEENAROUND_DATA_DIR:-./data}:/data
+
+  networks:
+    - beenaround
+
+  security_opt:
+    - no-new-privileges:true
+
+  cap_drop:
+    - ALL
+
+services:
+  beenaround-migrate:
+    <<: *backend-common
+
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    command: ["alembic", "upgrade", "head"]
+
+    restart: "no"
+
+  beenaround-api:
+    <<: *backend-common
+
+    restart: unless-stopped
+
+    depends_on:
+      beenaround-migrate:
+        condition: service_completed_successfully
+
+    expose:
+      - "8000"
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  beenaround-web:
+    image: beenaround-web:0.1.0
+
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+      args:
+        FLUTTER_VERSION: "3.44.8"
+
+    restart: unless-stopped
+
+    depends_on:
+      beenaround-api:
+        condition: service_healthy
+
+    ports:
+      - "${BEENAROUND_BIND_ADDRESS:-127.0.0.1}:${BEENAROUND_WEB_PORT:-8080}:80"
+
+    networks:
+      - beenaround
+
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  beenaround:
+    driver: bridge

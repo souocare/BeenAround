@@ -103,3 +103,6 @@ PROJECT_CONTEXT_BeenAround.md
 FUTURE_IMPLEMENTATIONS.md
 backend/data/geography/source/
 BeenAround.code-workspace
+
+# Docker deployment runtime data
+/data/
