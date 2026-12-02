@@ -1,3 +1,4 @@
+import 'package:beenaround/features/account/presentation/navigation/open_delete_account.dart';
 import 'package:beenaround/features/account/presentation/navigation/open_personal_export.dart';
 import 'package:beenaround/features/account/presentation/navigation/open_personal_import.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_instance_settings.dart';
@@ -152,11 +153,12 @@ class ProfilePage extends StatelessWidget {
                       },
                     ),
 
-                    const ProfileSettingsTile(
+                    ProfileSettingsTile(
                       icon: Icons.delete_outline,
                       title: 'Delete Account',
                       subtitle: 'Permanently remove your account and data.',
                       isDestructive: true,
+                      onTap: () => openDeleteAccount(context),
                     ),
                   ],
                 ),

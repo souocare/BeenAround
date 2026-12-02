@@ -48,6 +48,11 @@ class FakeAccountRepository implements AccountRepository {
   }
 
   @override
+  Future<void> deleteAccount({required String currentPassword}) async {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<Account> updateAccount(AccountUpdate update) {
     updateCalls++;
 

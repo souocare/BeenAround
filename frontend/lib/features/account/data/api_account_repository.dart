@@ -79,6 +79,85 @@ class ApiAccountRepository implements AccountRepository {
     }
   }
 
+  @override
+  Future<void> deleteAccount({required String currentPassword}) async {
+    try {
+      final response = await apiClient.dio.delete<void>(
+        'account/me',
+        data: {'current_password': currentPassword},
+      );
+
+      if (response.statusCode != 204) {
+        throw const AccountDeletionException(
+          AccountDeletionFailure.uncertainOutcome,
+        );
+      }
+    } on DioException catch (error) {
+      throw _mapDeletionError(error);
+    } on AccountDeletionException {
+      rethrow;
+    } catch (_) {
+      throw const AccountDeletionException(
+        AccountDeletionFailure.uncertainOutcome,
+      );
+    }
+  }
+
+  AccountDeletionException _mapDeletionError(DioException error) {
+    final statusCode = error.response?.statusCode;
+
+    switch (statusCode) {
+      case 400:
+        return const AccountDeletionException(
+          AccountDeletionFailure.incorrectPassword,
+        );
+
+      case 401:
+        return const AccountDeletionException(
+          AccountDeletionFailure.unauthorized,
+        );
+
+      case 403:
+        return const AccountDeletionException(AccountDeletionFailure.forbidden);
+
+      case 409:
+        final data = error.response?.data;
+        final detail = data is Map ? data['detail'] : null;
+
+        if (detail is Map && detail['code'] == 'last_active_administrator') {
+          return const AccountDeletionException(
+            AccountDeletionFailure.lastActiveAdministrator,
+          );
+        }
+
+        return const AccountDeletionException(
+          AccountDeletionFailure.unexpected,
+        );
+
+      case 422:
+        return const AccountDeletionException(
+          AccountDeletionFailure.validation,
+        );
+
+      default:
+        if (error.type == DioExceptionType.connectionTimeout) {
+          return const AccountDeletionException(
+            AccountDeletionFailure.unavailable,
+          );
+        }
+
+        if (statusCode == null || statusCode >= 500) {
+          return const AccountDeletionException(
+            AccountDeletionFailure.uncertainOutcome,
+          );
+        }
+
+        return const AccountDeletionException(
+          AccountDeletionFailure.unexpected,
+        );
+    }
+  }
+
   AccountException _mapError(DioException error) {
     final statusCode = error.response?.statusCode;
 

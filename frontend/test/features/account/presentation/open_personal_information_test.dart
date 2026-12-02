@@ -54,6 +54,11 @@ class FakeAccountRepository implements AccountRepository {
   }) {
     throw UnimplementedError();
   }
+
+  @override
+  Future<void> deleteAccount({required String currentPassword}) async {
+    throw UnimplementedError();
+  }
 }
 
 class FakeSessionRepository implements SessionRepository {

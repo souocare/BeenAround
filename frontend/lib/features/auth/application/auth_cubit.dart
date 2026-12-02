@@ -320,17 +320,30 @@ class AuthCubit extends Cubit<AuthState> {
 
     final generation = ++_sessionGeneration;
 
+    // Immediately prevent further requests from using these credentials.
     _accessToken = null;
     _refreshToken = null;
 
-    await _withStorageLock(() async {
-      if (!_isCurrent(generation)) return;
+    // Remove authenticated content before performing asynchronous
+    // secure-storage cleanup.
+    emit(const AuthState(phase: AuthPhase.restoring));
 
-      await _tokenStorage?.deleteRefreshToken();
-    });
+    try {
+      await _withStorageLock(() async {
+        if (!_isCurrent(generation)) return;
 
-    if (_isCurrent(generation)) {
-      emit(const AuthState(phase: AuthPhase.unauthenticated));
+        await _tokenStorage?.deleteRefreshToken();
+      });
+
+      if (_isCurrent(generation)) {
+        emit(const AuthState(phase: AuthPhase.unauthenticated));
+      }
+    } catch (_) {
+      if (_isCurrent(generation)) {
+        // Persisted credentials may still exist, but authenticated
+        // content must never remain accessible.
+        emit(const AuthState(phase: AuthPhase.unavailable));
+      }
     }
   }
 

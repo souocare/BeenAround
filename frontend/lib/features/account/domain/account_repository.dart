@@ -17,6 +17,23 @@ class AccountException implements Exception {
   final String? field;
 }
 
+enum AccountDeletionFailure {
+  unauthorized,
+  incorrectPassword,
+  lastActiveAdministrator,
+  forbidden,
+  validation,
+  unavailable,
+  uncertainOutcome,
+  unexpected,
+}
+
+class AccountDeletionException implements Exception {
+  const AccountDeletionException(this.failure);
+
+  final AccountDeletionFailure failure;
+}
+
 abstract interface class AccountRepository {
   Future<Account> getAccount();
 
@@ -26,4 +43,10 @@ abstract interface class AccountRepository {
     required String currentPassword,
     required String newPassword,
   });
+
+  /// Permanently deletes the authenticated account and its personal data.
+  ///
+  /// The account is determined exclusively by the authenticated session.
+  /// Successful completion means the server confirmed account deletion.
+  Future<void> deleteAccount({required String currentPassword});
 }
