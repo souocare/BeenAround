@@ -1,3 +1,4 @@
+import 'package:beenaround/features/legal/presentation/widgets/legal_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -316,6 +317,10 @@ class _RegistrationPageState extends State<RegistrationPage> {
                       isSubmitting: state.isSubmitting,
                       onPressed: state.canSubmit ? _submit : null,
                     ),
+
+                    const SizedBox(height: AppSpacing.sm),
+
+                    LegalLinks(enabled: canGoBack),
 
                     const SizedBox(height: 22),
 

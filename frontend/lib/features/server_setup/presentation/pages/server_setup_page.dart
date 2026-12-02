@@ -1,3 +1,4 @@
+import 'package:beenaround/features/legal/presentation/widgets/legal_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -343,7 +344,17 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
               ],
             ),
           ),
+
           const SizedBox(height: AppSpacing.sm),
+
+          BlocBuilder<ServerSetupCubit, ServerSetupState>(
+            builder: (context, state) {
+              return LegalLinks(enabled: !state.isChecking && !state.isSaving);
+            },
+          ),
+
+          const SizedBox(height: AppSpacing.sm),
+
           Text(
             'BEENAROUND MOBILE CLIENT',
             style: theme.textTheme.labelSmall?.copyWith(

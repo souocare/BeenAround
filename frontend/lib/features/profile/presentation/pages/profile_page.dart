@@ -22,6 +22,9 @@ import '../../../account/presentation/navigation/open_change_password.dart';
 import '../../../auth/application/auth_cubit.dart';
 import '../../../explore/application/explore_cubit.dart';
 import '../../../preferences/application/preferences_cubit.dart';
+import '../../../legal/domain/legal_document.dart';
+import '../../../legal/presentation/navigation/open_legal_document.dart';
+import '../../../legal/presentation/pages/licenses_and_attributions_page.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({required this.user, required this.onLogout, super.key});
@@ -93,11 +96,6 @@ class ProfilePage extends StatelessWidget {
                       title: 'Personal Information',
                       subtitle: 'Manage your account details.',
                       onTap: () => openPersonalInformation(context),
-                    ),
-                    const ProfileSettingsTile(
-                      icon: Icons.shield_outlined,
-                      title: 'Privacy & Data',
-                      subtitle: 'Manage your personal information.',
                     ),
                   ],
                 ),
@@ -197,10 +195,11 @@ class ProfilePage extends StatelessWidget {
                 const SizedBox(height: 28),
 
                 // About
-                const ProfileSettingsGroup(
+                // About
+                ProfileSettingsGroup(
                   title: 'About',
                   children: [
-                    ProfileSettingsTile(
+                    const ProfileSettingsTile(
                       icon: Icons.info_outline,
                       title: 'About BeenAround',
                       subtitle: 'Application information and version.',
@@ -208,14 +207,25 @@ class ProfilePage extends StatelessWidget {
                     ProfileSettingsTile(
                       icon: Icons.privacy_tip_outlined,
                       title: 'Privacy Policy',
+                      onTap: () => openLegalDocument(
+                        context,
+                        LegalDocument.privacyPolicy,
+                      ),
                     ),
                     ProfileSettingsTile(
                       icon: Icons.description_outlined,
                       title: 'Terms of Use',
+                      onTap: () =>
+                          openLegalDocument(context, LegalDocument.termsOfUse),
                     ),
                     ProfileSettingsTile(
                       icon: Icons.attribution_outlined,
                       title: 'Licenses & Attributions',
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const LicensesAndAttributionsPage(),
+                        ),
+                      ),
                     ),
                   ],
                 ),

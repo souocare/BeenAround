@@ -1,3 +1,4 @@
+import 'package:beenaround/features/legal/presentation/widgets/legal_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -278,6 +279,9 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                 ],
+                const SizedBox(height: AppSpacing.md),
+
+                LegalLinks(enabled: !isBusy),
               ],
             ),
           ),
