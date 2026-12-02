@@ -1,12 +1,20 @@
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../auth/data/public_instance_repository.dart';
+import '../../../auth/domain/public_instance_info.dart';
 
 import '../../../../app/theme/app_tokens.dart';
 
 /// Displays application metadata and project information.
 class AboutBeenAroundPage extends StatefulWidget {
-  const AboutBeenAroundPage({super.key});
+  const AboutBeenAroundPage({
+    required this.publicInstanceRepository,
+    super.key,
+  });
+
+  final PublicInstanceRepository publicInstanceRepository;
 
   @override
   State<AboutBeenAroundPage> createState() => _AboutBeenAroundPageState();
@@ -27,11 +35,14 @@ class _AboutBeenAroundPageState extends State<AboutBeenAroundPage> {
   );
 
   late final Future<PackageInfo> _packageInfo;
+  late final Future<PublicInstanceInfo> _serverInfo;
 
   @override
   void initState() {
     super.initState();
+
     _packageInfo = PackageInfo.fromPlatform();
+    _serverInfo = widget.publicInstanceRepository.getInfo();
   }
 
   Future<void> _openLink(Uri uri) async {
@@ -74,21 +85,8 @@ class _AboutBeenAroundPageState extends State<AboutBeenAroundPage> {
                   const SizedBox(height: AppSpacing.xl),
 
                   // Application identity
-                  Center(
-                    child: Container(
-                      width: 96,
-                      height: 96,
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Icon(
-                        Icons.public_rounded,
-                        size: 52,
-                        color: colors.onPrimaryContainer,
-                      ),
-                    ),
-                  ),
+                  // Application identity
+                  const Center(child: BeenAroundLogo(size: 112)),
 
                   const SizedBox(height: AppSpacing.xl),
 
@@ -161,6 +159,44 @@ class _AboutBeenAroundPageState extends State<AboutBeenAroundPage> {
                               leading: Icon(Icons.gavel_outlined),
                               title: Text('License'),
                               subtitle: Text('MIT License'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: AppSpacing.xxl),
+
+                  Text('Server', style: theme.textTheme.titleMedium),
+
+                  const SizedBox(height: AppSpacing.md),
+
+                  FutureBuilder<PublicInstanceInfo>(
+                    future: _serverInfo,
+                    builder: (context, snapshot) {
+                      final info = snapshot.data;
+
+                      final fallback =
+                          snapshot.connectionState == ConnectionState.done
+                          ? 'Unavailable'
+                          : 'Loading…';
+
+                      return Card(
+                        clipBehavior: Clip.antiAlias,
+                        margin: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.dns_outlined),
+                              title: const Text('Server Version'),
+                              subtitle: Text(info?.serverVersion ?? fallback),
+                            ),
+                            const Divider(height: 1),
+                            ListTile(
+                              leading: const Icon(Icons.api_outlined),
+                              title: const Text('API Version'),
+                              subtitle: Text(info?.apiVersion ?? fallback),
                             ),
                           ],
                         ),

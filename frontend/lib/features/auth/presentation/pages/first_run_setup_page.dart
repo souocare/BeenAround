@@ -1,3 +1,4 @@
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -85,11 +86,7 @@ class _FirstRunSetupPageState extends State<FirstRunSetupPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(
-                          Icons.explore_outlined,
-                          size: 72,
-                          color: colors.primary,
-                        ),
+                        const Center(child: BeenAroundLogo(size: 96)),
 
                         const SizedBox(height: 20),
 

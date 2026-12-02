@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/beenaround_logo.dart';
+
 /// Displays the public identity of a BeenAround installation.
 class AuthInstanceHeader extends StatelessWidget {
   const AuthInstanceHeader({
@@ -21,9 +23,7 @@ class AuthInstanceHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ExcludeSemantics(
-          child: Icon(Icons.explore_outlined, size: 76, color: colors.primary),
-        ),
+        const Center(child: BeenAroundLogo(size: 96)),
 
         const SizedBox(height: 20),
 

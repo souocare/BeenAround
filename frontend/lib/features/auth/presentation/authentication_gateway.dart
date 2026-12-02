@@ -214,6 +214,7 @@ class _AuthenticationGatewayState extends State<AuthenticationGateway> {
                 user: user,
                 onLogout: _authCubit.logout,
                 preferencesRepository: _dependencies.preferencesRepository,
+                publicInstanceRepository: _publicInstanceRepository,
               );
 
             case AuthPhase.unavailable:
@@ -259,6 +260,7 @@ class _AuthenticatedSession extends StatefulWidget {
     required this.apiClient,
     required this.user,
     required this.onLogout,
+    required this.publicInstanceRepository,
     this.preferencesRepository,
     super.key,
   });
@@ -266,6 +268,7 @@ class _AuthenticatedSession extends StatefulWidget {
   final ApiClient apiClient;
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
+  final PublicInstanceRepository publicInstanceRepository;
   final PreferencesRepository? preferencesRepository;
 
   @override
@@ -308,6 +311,9 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
+        RepositoryProvider<PublicInstanceRepository>.value(
+          value: widget.publicInstanceRepository,
+        ),
         RepositoryProvider<CityRepository>.value(value: _cityRepository),
         RepositoryProvider<CityVisitsRepository>(
           create: (_) => ApiCityVisitsRepository(apiClient: widget.apiClient),

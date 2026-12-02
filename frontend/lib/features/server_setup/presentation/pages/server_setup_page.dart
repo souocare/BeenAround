@@ -1,3 +1,4 @@
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:beenaround/features/legal/presentation/widgets/legal_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -62,7 +63,7 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
       padding: const EdgeInsets.only(top: 36),
       child: Column(
         children: [
-          _buildCompass(context),
+          const BeenAroundLogo(size: 96),
           const SizedBox(height: AppSpacing.xl),
           Text(
             'BeenAround',
@@ -92,51 +93,6 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
               height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCompass(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
-    return SizedBox(
-      width: 86,
-      height: 86,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.surfaceContainerHigh,
-              border: Border.all(color: colors.outline),
-            ),
-            child: Icon(
-              Icons.explore_outlined,
-              size: 43,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-          Positioned(
-            right: 0,
-            top: 28,
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.navigation_rounded,
-                size: 22,
-                color: colors.primary,
-              ),
             ),
           ),
         ],

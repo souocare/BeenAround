@@ -9,6 +9,8 @@ void main() {
     'instance_name': 'Travel Club',
     'instance_description': 'Our travel history.',
     'registration_enabled': true,
+    'server_version': '0.1.0',
+    'api_version': 'v1',
   };
 
   test('loads public instance information', () async {
@@ -25,6 +27,8 @@ void main() {
     expect(info.instanceName, 'Travel Club');
     expect(info.instanceDescription, 'Our travel history.');
     expect(info.registrationEnabled, isTrue);
+    expect(info.serverVersion, '0.1.0');
+    expect(info.apiVersion, 'v1');
   });
 
   test('accepts disabled registration and null description', () async {
@@ -33,6 +37,8 @@ void main() {
         ...validResponse,
         'instance_description': null,
         'registration_enabled': false,
+        'server_version': null,
+        'api_version': null,
       }),
     );
 
@@ -41,6 +47,8 @@ void main() {
 
     expect(info.instanceDescription, isNull);
     expect(info.registrationEnabled, isFalse);
+    expect(info.serverVersion, isNull);
+    expect(info.apiVersion, isNull);
   });
 
   test('rejects malformed public information', () async {
@@ -49,6 +57,8 @@ void main() {
       {...validResponse, 'instance_description': 123},
       {...validResponse, 'registration_enabled': 'true'},
       {'instance_name': 'Travel Club'},
+      {...validResponse, 'server_version': 123},
+      {...validResponse, 'api_version': ''},
     ];
 
     for (final response in responses) {
