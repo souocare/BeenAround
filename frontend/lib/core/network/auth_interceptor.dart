@@ -104,6 +104,7 @@ class AuthInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     final options = err.requestOptions;
+
     if (err.response?.statusCode == 403 && _isAdministrationRequest(options)) {
       final generation = options.extra[_generationKey];
 
@@ -136,7 +137,6 @@ class AuthInterceptor extends Interceptor {
     }
 
     if (_isWeb) {
-      // A protected endpoint rejected the current cookie session.
       // Web sessions do not use refresh tokens.
       if (_authCubit.state.isAuthenticated) {
         await _authCubit.invalidateSession(expectedGeneration: generation);
@@ -147,7 +147,7 @@ class AuthInterceptor extends Interceptor {
     }
 
     // A retried request has also failed with HTTP 401.
-    // Do not retry again. Invalidate only the matching session.
+    // Never retry more than once.
     if (options.extra[_retryKey] == true) {
       final authorization = options.headers['Authorization'];
       final currentToken = _authCubit.accessToken;
@@ -160,7 +160,6 @@ class AuthInterceptor extends Interceptor {
       return;
     }
 
-    // Do not refresh if the original request cannot be replayed.
     if (!_canRetry(options)) {
       handler.next(err);
       return;
@@ -174,49 +173,59 @@ class AuthInterceptor extends Interceptor {
       return;
     }
 
+    // Refresh credentials independently from the retried request.
     try {
-      // Another request may already have refreshed the access token.
-      // Only refresh if the failed request used the current token.
       if (failedAuthorization == 'Bearer $currentToken') {
         await _authCubit.refreshAccessToken();
       }
-
-      // Logout or a new login may have occurred during refresh.
-      if (generation != _authCubit.sessionGeneration) {
-        handler.next(err);
-        return;
-      }
-
-      final refreshedToken = _authCubit.accessToken;
-
-      if (refreshedToken == null || refreshedToken.isEmpty) {
-        handler.next(err);
-        return;
-      }
-
-      // Retry exactly once using the current session's access token.
-      final retryOptions = options.copyWith(
-        headers: {
-          ...options.headers,
-          'Authorization': 'Bearer $refreshedToken',
-        },
-        extra: {...options.extra, _retryKey: true},
-      );
-
-      final response = await _dio.fetch<dynamic>(retryOptions);
-
-      handler.resolve(response);
     } on SessionException catch (sessionError) {
-      // Invalid refresh credentials require local session invalidation.
-      // Network failures must preserve the stored refresh token.
       if (sessionError.failure == SessionFailure.unauthorized) {
         await _authCubit.invalidateSession(expectedGeneration: generation);
       }
 
       handler.next(err);
+      return;
     } catch (_) {
-      // Preserve the original HTTP error.
       handler.next(err);
+      return;
+    }
+
+    // Logout or a new login may have occurred during refresh.
+    if (generation != _authCubit.sessionGeneration) {
+      handler.next(err);
+      return;
+    }
+
+    final refreshedToken = _authCubit.accessToken;
+
+    if (refreshedToken == null || refreshedToken.isEmpty) {
+      handler.next(err);
+      return;
+    }
+
+    final retryOptions = options.copyWith(
+      headers: {...options.headers, 'Authorization': 'Bearer $refreshedToken'},
+      extra: {...options.extra, _retryKey: true},
+    );
+
+    try {
+      final response = await _dio.fetch<dynamic>(retryOptions);
+
+      handler.resolve(response);
+    } on DioException catch (retryError) {
+      // Preserve the actual outcome of the retried operation.
+      // Its authentication error handling has already been performed
+      // by the interceptor chain.
+      handler.reject(retryError);
+    } catch (error, stackTrace) {
+      handler.reject(
+        DioException(
+          requestOptions: retryOptions,
+          error: error,
+          stackTrace: stackTrace,
+          type: DioExceptionType.unknown,
+        ),
+      );
     }
   }
 

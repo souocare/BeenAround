@@ -124,7 +124,7 @@ class ApiAccountRepository implements AccountRepository {
         final data = error.response?.data;
         final detail = data is Map ? data['detail'] : null;
 
-        if (detail is Map && detail['code'] == 'last_active_administrator') {
+        if (detail == 'The last active administrator cannot be deleted.') {
           return const AccountDeletionException(
             AccountDeletionFailure.lastActiveAdministrator,
           );

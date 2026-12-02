@@ -13,6 +13,8 @@ import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/auth/domain/mobile_session.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:beenaround/features/account/data/api_account_repository.dart';
+import 'package:beenaround/features/account/domain/account_repository.dart';
 
 const testUser = AuthenticatedUser(
   id: 'user-1',
@@ -870,5 +872,97 @@ void main() {
         });
       }
     }
+  });
+  test(
+    'Account deletion preserves administrator conflict after refresh',
+    () async {
+      var requests = 0;
+
+      final (client, cubit) = await createClient(
+        isWeb: false,
+        handler: (options) {
+          requests++;
+
+          expect(options.method, 'DELETE');
+          expect(options.uri.path, '/api/v1/account/me');
+          expect(options.data, {'current_password': 'test-password'});
+
+          if (requests == 1) {
+            expect(options.headers['Authorization'], 'Bearer old-access');
+
+            return jsonResponse({'detail': 'Unauthorized'}, statusCode: 401);
+          }
+
+          expect(options.headers['Authorization'], 'Bearer new-access');
+
+          return jsonResponse({
+            'detail': 'The last active administrator cannot be deleted.',
+          }, statusCode: 409);
+        },
+      );
+
+      addTearDown(cubit.close);
+
+      final accountRepository = ApiAccountRepository(apiClient: client);
+
+      await expectLater(
+        accountRepository.deleteAccount(currentPassword: 'test-password'),
+        throwsA(
+          isA<AccountDeletionException>().having(
+            (error) => error.failure,
+            'failure',
+            AccountDeletionFailure.lastActiveAdministrator,
+          ),
+        ),
+      );
+
+      expect(requests, 2);
+      expect(repository.refreshCalls, 1);
+      expect(cubit.state.phase, AuthPhase.authenticated);
+      expect(cubit.accessToken, 'new-access');
+      expect(storage.token, 'new-refresh');
+    },
+  );
+  test('Account deletion preserves uncertain outcome after refresh', () async {
+    var requests = 0;
+
+    final (client, cubit) = await createClient(
+      isWeb: false,
+      handler: (options) {
+        requests++;
+
+        if (requests == 1) {
+          return jsonResponse({'detail': 'Unauthorized'}, statusCode: 401);
+        }
+
+        expect(options.headers['Authorization'], 'Bearer new-access');
+
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.receiveTimeout,
+        );
+      },
+    );
+
+    addTearDown(cubit.close);
+
+    final accountRepository = ApiAccountRepository(apiClient: client);
+
+    await expectLater(
+      accountRepository.deleteAccount(currentPassword: 'test-password'),
+      throwsA(
+        isA<AccountDeletionException>().having(
+          (error) => error.failure,
+          'failure',
+          AccountDeletionFailure.uncertainOutcome,
+        ),
+      ),
+    );
+
+    expect(requests, 2);
+    expect(repository.refreshCalls, 1);
+    expect(cubit.state.phase, AuthPhase.authenticated);
+    expect(cubit.accessToken, 'new-access');
+    expect(storage.token, 'new-refresh');
   });
 }
