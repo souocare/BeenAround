@@ -4,6 +4,7 @@ import 'package:beenaround/features/account/presentation/navigation/open_persona
 import 'package:beenaround/features/administration/presentation/navigation/open_instance_settings.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_user_management.dart';
+import 'package:beenaround/features/profile/presentation/pages/about_beenaround_page.dart';
 import 'package:beenaround/features/sessions/presentation/navigation/open_active_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -199,10 +200,15 @@ class ProfilePage extends StatelessWidget {
                 ProfileSettingsGroup(
                   title: 'About',
                   children: [
-                    const ProfileSettingsTile(
+                    ProfileSettingsTile(
                       icon: Icons.info_outline,
                       title: 'About BeenAround',
                       subtitle: 'Application information and version.',
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AboutBeenAroundPage(),
+                        ),
+                      ),
                     ),
                     ProfileSettingsTile(
                       icon: Icons.privacy_tip_outlined,
