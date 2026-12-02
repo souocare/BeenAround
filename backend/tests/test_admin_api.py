@@ -36,8 +36,8 @@ from app.services.admin_authorization import (
     InvalidActingAdministratorError,
     InvalidActingAdministratorSessionError,
 )
+from app.services.administrator_policy import LastActiveAdministratorError
 from app.services.user_administration import (
-    LastActiveAdministratorError,
     create_admin_user,
     reset_admin_user_password,
     revoke_admin_user_sessions,
@@ -117,6 +117,7 @@ def admin_client(
     app.dependency_overrides.clear()
 
     engine.dispose()
+
 
 @pytest.fixture
 def admin_settings_client(
@@ -377,9 +378,7 @@ def test_admin_overview_allows_web_administrator(
 
     assert response.headers["cache-control"] == "no-store"
 
-    overview = AdminOverviewResponse.model_validate(
-        response.json()
-    )
+    overview = AdminOverviewResponse.model_validate(response.json())
 
     assert overview.users is not None
     assert overview.users.registered_count == 2
@@ -411,9 +410,7 @@ def test_admin_overview_allows_mobile_administrator(
 
     assert response.headers["cache-control"] == "no-store"
 
-    overview = AdminOverviewResponse.model_validate(
-        response.json()
-    )
+    overview = AdminOverviewResponse.model_validate(response.json())
 
     assert overview.users is not None
     assert overview.users.registered_count == 2
@@ -638,6 +635,7 @@ def test_revoked_mobile_session_cannot_access_admin_overview(
 # Response contract
 # ---------------------------------------------------------------------------
 
+
 def test_admin_overview_exposes_only_aggregate_information(
     admin_client: tuple[TestClient, Engine, Settings],
 ) -> None:
@@ -729,9 +727,7 @@ def test_admin_overview_exposes_only_aggregate_information(
             assert user.id.hex not in response.text
             assert user.password_hash not in response.text
 
-        auth_sessions = session.scalars(
-            select(AuthSession)
-        ).all()
+        auth_sessions = session.scalars(select(AuthSession)).all()
 
         for auth_session in auth_sessions:
             assert str(auth_session.id) not in response.text
@@ -765,6 +761,7 @@ def test_admin_overview_counts_inactive_users(
         "admin_count": 1,
         "active_admin_count": 1,
     }
+
 
 def test_admin_overview_reports_application_metadata(
     admin_client: tuple[TestClient, Engine, Settings],
@@ -802,9 +799,7 @@ def test_admin_overview_reports_actual_database_size(
     assert database["engine"] == "sqlite"
     assert engine.url.database is not None
 
-    assert database["size_bytes"] == Path(
-        engine.url.database
-    ).stat().st_size
+    assert database["size_bytes"] == Path(engine.url.database).stat().st_size
 
 
 def test_admin_overview_reports_unversioned_database(
@@ -939,9 +934,7 @@ def test_admin_overview_does_not_collect_metrics_for_regular_user(
 
     login_web(client, "regularuser")
 
-    with patch(
-        "app.api.admin.collect_admin_overview"
-    ) as collect_overview:
+    with patch("app.api.admin.collect_admin_overview") as collect_overview:
         response = client.get(ADMIN_OVERVIEW_URL)
 
     assert response.status_code == 403
@@ -954,14 +947,13 @@ def test_admin_overview_does_not_collect_metrics_without_authentication(
 ) -> None:
     client, _, _ = admin_client
 
-    with patch(
-        "app.api.admin.collect_admin_overview"
-    ) as collect_overview:
+    with patch("app.api.admin.collect_admin_overview") as collect_overview:
         response = client.get(ADMIN_OVERVIEW_URL)
 
     assert response.status_code == 401
 
     collect_overview.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # Administrative user listing
@@ -3081,6 +3073,7 @@ def test_mobile_admin_can_revoke_sessions_without_origin_or_web_cookie(
         "revoked_count": 1,
     }
 
+
 # ---------------------------------------------------------------------------
 # Instance Settings
 # ---------------------------------------------------------------------------
@@ -3281,6 +3274,7 @@ def test_admin_settings_rejects_revoked_session(
 
     assert response.status_code == 401
 
+
 @pytest.mark.parametrize("authentication_type", ["web", "mobile"])
 def test_admin_settings_returns_persistent_configuration(
     admin_settings_client,
@@ -3395,6 +3389,7 @@ def test_admin_settings_get_preserves_configuration(
 
         assert response.status_code == 200
         assert response.json() == first.json()
+
 
 @pytest.mark.parametrize("authentication_type", ["web", "mobile"])
 def test_admin_settings_can_update_configuration(
@@ -3723,6 +3718,7 @@ def test_admin_settings_rejects_malformed_json(
 
     assert response.status_code == 422
 
+
 @pytest.mark.parametrize(
     "headers",
     [
@@ -4001,22 +3997,15 @@ def test_admin_settings_openapi_contract(
         patch_operation["responses"],
     )
 
-    request_schema = patch_operation["requestBody"]["content"][
-        "application/json"
-    ]["schema"]
+    request_schema = patch_operation["requestBody"]["content"]["application/json"]["schema"]
 
-    assert request_schema["$ref"] == (
-        "#/components/schemas/InstanceSettingsUpdateRequest"
-    )
+    assert request_schema["$ref"] == ("#/components/schemas/InstanceSettingsUpdateRequest")
 
     for operation in (get_operation, patch_operation):
-        response_schema = operation["responses"]["200"]["content"][
-            "application/json"
-        ]["schema"]
+        response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
 
-        assert response_schema["$ref"] == (
-            "#/components/schemas/InstanceSettingsResponse"
-        )
+        assert response_schema["$ref"] == ("#/components/schemas/InstanceSettingsResponse")
+
 
 @pytest.mark.parametrize(
     "allow_public_registration",
@@ -4041,9 +4030,7 @@ def test_admin_creation_is_independent_of_registration_policy(
             session.add(settings)
 
         else:
-            settings.allow_public_registration = (
-                allow_public_registration
-            )
+            settings.allow_public_registration = allow_public_registration
 
         session.commit()
 
@@ -4106,9 +4093,7 @@ def test_admin_creation_translates_shared_identity_conflicts(
         assert not session.in_transaction()
 
     with Session(engine) as session:
-        count = session.scalar(
-            select(func.count()).select_from(User)
-        )
+        count = session.scalar(select(func.count()).select_from(User))
 
         assert count == 2
 
@@ -4157,9 +4142,7 @@ def test_admin_creation_propagates_unexpected_integrity_failure(
         assert not session.in_transaction()
 
     with Session(engine) as session:
-        count = session.scalar(
-            select(func.count()).select_from(User)
-        )
+        count = session.scalar(select(func.count()).select_from(User))
 
         assert count == 2
 
@@ -4203,18 +4186,16 @@ def test_admin_creation_does_not_create_target_authentication_session(
 
     with Session(engine) as session:
         count = session.scalar(
-            select(func.count())
-            .select_from(AuthSession)
-            .where(AuthSession.user_id == user_id)
+            select(func.count()).select_from(AuthSession).where(AuthSession.user_id == user_id)
         )
 
         assert count == 0
+
 
 @pytest.mark.parametrize(
     "authentication_type",
     ["web", "mobile"],
 )
-
 def test_admin_overview_uses_persisted_instance_name(
     admin_settings_client: tuple[TestClient, Engine, Settings],
     authentication_type: str,
@@ -4288,10 +4269,7 @@ def test_admin_overview_reflects_instance_settings_api_updates(
 
     assert updated.status_code == 200
 
-    assert (
-        updated.json()["instance_name"]
-        == "Exploring the World"
-    )
+    assert updated.json()["instance_name"] == "Exploring the World"
 
     overview = client.get(
         ADMIN_OVERVIEW_URL,
@@ -4305,24 +4283,15 @@ def test_admin_overview_reflects_instance_settings_api_updates(
 
     assert application["name"] == "Exploring the World"
 
-    assert (
-        application["version"]
-        == original.json()["application"]["version"]
-    )
+    assert application["version"] == original.json()["application"]["version"]
 
-    assert (
-        application["environment"]
-        == original.json()["application"]["environment"]
-    )
+    assert application["environment"] == original.json()["application"]["environment"]
 
     public_info = client.get("/api/v1/instance")
 
     assert public_info.status_code == 200
 
-    assert (
-        public_info.json()["instance_name"]
-        == application["name"]
-    )
+    assert public_info.json()["instance_name"] == application["name"]
 
 
 def test_admin_overview_uses_deployment_name_when_settings_are_missing(
@@ -4409,10 +4378,7 @@ def test_admin_overview_instance_name_does_not_change_openapi_title(
 
     assert overview.status_code == 200
 
-    assert (
-        overview.json()["application"]["name"]
-        == "Custom Travel Instance"
-    )
+    assert overview.json()["application"]["name"] == "Custom Travel Instance"
 
     openapi = client.get("/openapi.json")
 

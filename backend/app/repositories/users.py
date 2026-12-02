@@ -9,6 +9,20 @@ def any_users_exist(session: Session) -> bool:
     return session.scalar(select(User.id).limit(1)) is not None
 
 
+def count_active_administrators(session: Session) -> int:
+    """Count accounts currently eligible to administer the instance."""
+
+    return (
+        session.scalar(
+            select(func.count(User.id)).where(
+                User.is_active.is_(True),
+                User.is_admin.is_(True),
+            )
+        )
+        or 0
+    )
+
+
 def add_user(session: Session, user: User) -> None:
     """Stage a user for persistence."""
     session.add(user)
@@ -32,8 +46,6 @@ def get_user_by_login(
             )
         )
     )
-
-
 
 
 def list_users(

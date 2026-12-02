@@ -10,11 +10,8 @@ from app.models.auth_session import AuthSession
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.account import PasswordChangeRequest
+from app.services.account_security import InvalidCurrentPasswordError
 from app.services.auth_sessions import normalize_datetime
-
-
-class InvalidCurrentPasswordError(Exception):
-    """The supplied current password is invalid or outdated."""
 
 
 class PasswordReuseError(Exception):
@@ -45,8 +42,6 @@ def change_password(
     current_password = data.current_password.get_secret_value()
     new_password = data.new_password.get_secret_value()
 
-    now = datetime.now(UTC)
-
     try:
         if auth_session.user_id != user.id:
             raise InvalidPasswordChangeSessionError("Authentication session is invalid.")
@@ -67,10 +62,8 @@ def change_password(
 
         new_password_hash = hash_password(new_password)
 
-        # This conditional UPDATE acquires SQLite's write reservation.
-        #
-        # If another request changed the password after this request
-        # loaded the user, the old hash will no longer match.
+        # Acquire SQLite's write reservation and ensure that the
+        # account credentials have not changed concurrently.
         result = session.execute(
             update(User)
             .where(
@@ -85,10 +78,10 @@ def change_password(
         if result.rowcount != 1:
             raise InvalidCurrentPasswordError("Current password is incorrect.")
 
-        # Re-read the authentication session after acquiring the write
-        # reservation. This prevents a concurrent session revocation
-        # from being overlooked.
+        # Revalidate the acting session under the write reservation.
         session.refresh(auth_session)
+
+        now = datetime.now(UTC)
 
         if (
             auth_session.user_id != user.id
@@ -105,8 +98,6 @@ def change_password(
             now=now,
         )
 
-        # The password update and session revocations are persisted
-        # together, or neither operation is persisted.
         session.commit()
 
     except Exception:

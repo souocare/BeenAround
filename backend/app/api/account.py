@@ -1,48 +1,70 @@
 """Authenticated personal account endpoints."""
 
 from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
-from app.api.dependencies import CurrentApiUser, DatabaseSession, CurrentApiAuthentication
-from app.schemas.account import AccountResponse, AccountUpdateRequest, PasswordChangeRequest
-from app.services.account import AccountConflictError, update_account
-from app.services.password_change import (
-    InvalidCurrentPasswordError,
-    InvalidPasswordChangeSessionError,
-    PasswordReuseError,
-    change_password,
+
+from app.api.dependencies import (
+    ApplicationSettings,
+    CurrentApiAuthentication,
+    CurrentApiUser,
+    DatabaseSession,
 )
-from app.repositories.user_preferences import UserPreferencesRepository
-from app.schemas.preferences import (
-    UserPreferencesResponse,
-    UserPreferencesUpdateRequest,
-)
-from app.services.user_preferences import UserPreferencesService
+from app.api.personal_import import router as personal_import_router
+from app.api.sensitive_route import AccountSecurityRoute
+from app.api.session_cookies import clear_web_session_cookie
+from app.models.auth_session import AuthSessionType
+from app.repositories.personal_export import PersonalExportIntegrityError
 from app.repositories.user_continent_overrides import (
     UserContinentOverrideRepository,
+)
+from app.repositories.user_preferences import UserPreferencesRepository
+from app.schemas.account import (
+    AccountDeletionRequest,
+    AccountResponse,
+    AccountUpdateRequest,
+    PasswordChangeRequest,
 )
 from app.schemas.continent_assignments import (
     ContinentAssignmentResponse,
     ContinentAssignmentsResponse,
     ContinentAssignmentUpdateRequest,
 )
+from app.schemas.personal_export import PersonalExport
+from app.schemas.preferences import (
+    UserPreferencesResponse,
+    UserPreferencesUpdateRequest,
+)
+from app.services.account import AccountConflictError, update_account
+from app.services.account_deletion import (
+    InvalidAccountDeletionSessionError,
+    delete_account,
+)
+from app.services.account_security import InvalidCurrentPasswordError
+from app.services.administrator_policy import LastActiveAdministratorError
 from app.services.continent_assignment_policy import (
     ContinentAssignmentError,
     get_allowed_continents,
 )
+from app.services.password_change import (
+    InvalidPasswordChangeSessionError,
+    PasswordReuseError,
+    change_password,
+)
+from app.services.personal_export import PersonalExportService
 from app.services.user_continent_assignments import (
     UserContinentAssignmentsService,
 )
-from sqlalchemy import Engine
-from sqlalchemy.exc import OperationalError
-
-from app.repositories.personal_export import PersonalExportIntegrityError
-from app.schemas.personal_export import PersonalExport
-from app.services.personal_export import PersonalExportService
-from app.api.personal_import import router as personal_import_router
+from app.services.user_preferences import UserPreferencesService
 
 router = APIRouter(
     prefix="/account",
     tags=["Account"],
+)
+
+account_security_router = APIRouter(
+    route_class=AccountSecurityRoute,
 )
 
 
@@ -101,7 +123,7 @@ def update_my_account(
     return AccountResponse.model_validate(updated_user)
 
 
-@router.post(
+@account_security_router.post(
     "/me/change-password",
     status_code=status.HTTP_204_NO_CONTENT,
 )
@@ -124,24 +146,118 @@ def change_my_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect.",
+            headers={"Cache-Control": "no-store"},
         ) from error
 
     except PasswordReuseError as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="New password must differ from the current password.",
+            headers={"Cache-Control": "no-store"},
         ) from error
 
     except InvalidPasswordChangeSessionError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
+            headers={"Cache-Control": "no-store"},
         ) from error
 
     return Response(
         status_code=status.HTTP_204_NO_CONTENT,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@account_security_router.delete(
+    "/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        400: {
+            "description": "Current password is incorrect.",
+        },
+        401: {
+            "description": "Authentication required.",
+        },
+        403: {
+            "description": "Request forbidden.",
+        },
+        409: {
+            "description": "The last active administrator cannot be deleted.",
+        },
+        500: {
+            "description": "Account deletion could not be completed.",
+        },
+        503: {
+            "description": "Account deletion temporarily unavailable.",
+        },
+    },
+)
+def delete_my_account(
+    data: AccountDeletionRequest,
+    authentication: CurrentApiAuthentication,
+    session: DatabaseSession,
+    settings: ApplicationSettings,
+) -> Response:
+    """Permanently delete the authenticated account and its owned data."""
+
+    is_web_session = authentication.auth_session.session_type == AuthSessionType.WEB
+
+    try:
+        delete_account(
+            session=session,
+            user=authentication.user,
+            auth_session=authentication.auth_session,
+            data=data,
+        )
+
+    except InvalidCurrentPasswordError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except InvalidAccountDeletionSessionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except LastActiveAdministratorError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The last active administrator cannot be deleted.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except IntegrityError as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Account deletion could not be completed.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    except OperationalError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Account deletion temporarily unavailable.",
+            headers={"Cache-Control": "no-store"},
+        ) from error
+
+    response = Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Cache-Control": "no-store"},
+    )
+
+    if is_web_session:
+        clear_web_session_cookie(
+            response=response,
+            settings=settings,
+        )
+
+    return response
 
 
 @router.get(
@@ -351,4 +467,5 @@ def export_my_data(
     return document
 
 
+router.include_router(account_security_router)
 router.include_router(personal_import_router)

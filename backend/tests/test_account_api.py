@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,8 @@ from app.models.wishlist_entry import WishlistEntry
 from app.repositories.personal_import import PersonalImportRepository
 from app.repositories.personal_import import PersonalImportRepository
 from app.services.personal_import_plan import PersonalImportPlan
+from app.models.auth_session import AuthSession
+from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.repositories.personal_import import (
     PersonalImportIntegrityError,
     PersonalImportRepository,
@@ -75,6 +77,7 @@ PASSWORD_URL = "/api/v1/account/me/change-password"
 NEW_PASSWORD = "updated-password-456"
 PREFERENCES_URL = "/api/v1/account/preferences"
 EXPORT_URL = "/api/v1/account/export"
+DELETE_ACCOUNT_URL = "/api/v1/account/me"
 
 DEFAULT_PREFERENCES = {
     "appearance": "dark",
@@ -3518,3 +3521,390 @@ def test_personal_import_requires_authentication_and_csrf(
     )
 
     assert missing_confirmation_origin.status_code == 403
+
+
+def test_account_deletion_removes_owned_data_and_preserves_other_users(
+    populated_export_client: tuple[TestClient, Engine, dict[str, str]],
+) -> None:
+    client, engine, ids = populated_export_client
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert user is not None
+        assert other_user is not None
+
+        user_id = user.id
+        other_user_id = other_user.id
+
+        # Preserve an active administrator after account deletion.
+        other_user.is_admin = True
+
+        for owner_id in (user_id, other_user_id):
+            if session.get(UserPreferences, owner_id) is None:
+                session.add(UserPreferences(user_id=owner_id))
+
+        session.commit()
+
+    mobile_headers = login_mobile(client)
+    other_mobile_headers = login_mobile(client, "anotheruser")
+    login_web(client)
+
+    other_export_before = client.get(
+        EXPORT_URL,
+        headers=other_mobile_headers,
+    )
+
+    assert other_export_before.status_code == 200
+
+    with Session(engine) as session:
+        catalog_snapshot = {
+            model: set(session.scalars(select(model.id))) for model in (City, Airport, Airline)
+        }
+        country_codes = set(session.scalars(select(Country.code)))
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": TEST_PASSWORD},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    assert response.headers["Cache-Control"] == "no-store"
+    assert WEB_SESSION_COOKIE not in client.cookies
+
+    with Session(engine) as session:
+        assert session.get(User, user_id) is None
+        assert session.get(User, other_user_id) is not None
+
+        owned_models = (
+            AuthSession,
+            CountryVisit,
+            CityVisit,
+            Flight,
+            Trip,
+            Residence,
+            WishlistEntry,
+            UserPreferences,
+            UserContinentOverride,
+        )
+
+        for model in owned_models:
+            assert session.scalar(select(model).where(model.user_id == user_id).limit(1)) is None, (
+                model.__tablename__
+            )
+
+        assert (
+            session.get(
+                TripCountryVisit,
+                (
+                    UUID(ids["trip"]),
+                    UUID(ids["country_visit"]),
+                ),
+            )
+            is None
+        )
+
+        assert (
+            session.get(
+                TripCityVisit,
+                (
+                    UUID(ids["trip"]),
+                    UUID(ids["city_visit"]),
+                ),
+            )
+            is None
+        )
+
+        assert (
+            session.get(
+                TripFlight,
+                (
+                    UUID(ids["trip"]),
+                    UUID(ids["flight"]),
+                ),
+            )
+            is None
+        )
+
+        for model, original_ids in catalog_snapshot.items():
+            assert set(session.scalars(select(model.id))) == original_ids
+
+        assert set(session.scalars(select(Country.code))) == country_codes
+
+    assert client.get(BASE_URL).status_code == 401
+
+    assert (
+        client.get(
+            BASE_URL,
+            headers=mobile_headers,
+        ).status_code
+        == 401
+    )
+
+    other_export_after = client.get(
+        EXPORT_URL,
+        headers=other_mobile_headers,
+    )
+
+    assert other_export_after.status_code == 200
+
+    before = other_export_before.json()
+    after = other_export_after.json()
+
+    assert after["data"] == before["data"]
+    assert after["reference_data"] == before["reference_data"]
+
+
+def test_mobile_account_deletion_invalidates_all_credentials(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    web_credential = client.cookies.get(WEB_SESSION_COOKIE)
+    assert web_credential is not None
+
+    client.cookies.clear()
+
+    login_response = client.post(
+        "/api/v1/auth/mobile/login",
+        json={
+            "login": "goncalo",
+            "password": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert login_response.status_code == 200
+
+    credentials = login_response.json()
+
+    headers = {
+        "Authorization": f"Bearer {credentials['access_token']}",
+    }
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": TEST_PASSWORD},
+        headers=headers,
+    )
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+
+    assert (
+        client.get(
+            BASE_URL,
+            headers=headers,
+        ).status_code
+        == 401
+    )
+
+    refresh_response = client.post(
+        "/api/v1/auth/mobile/refresh",
+        json={
+            "refresh_token": credentials["refresh_token"],
+        },
+    )
+
+    assert refresh_response.status_code == 401
+
+    client.cookies.set(
+        WEB_SESSION_COOKIE,
+        web_credential,
+        path="/api/v1",
+    )
+
+    assert client.get(BASE_URL).status_code == 401
+
+    with Session(engine) as session:
+        assert session.scalar(select(User).where(User.username == "goncalo")) is None
+
+        assert session.scalar(select(User).where(User.username == "anotheruser")) is not None
+
+
+def test_account_deletion_rejects_incorrect_password(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    login_web(client)
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": "incorrect-password"},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Current password is incorrect."
+    assert response.headers["Cache-Control"] == "no-store"
+
+    assert client.get(BASE_URL).status_code == 200
+
+    with Session(engine) as session:
+        assert session.scalar(select(User).where(User.username == "goncalo")) is not None
+
+
+def test_account_deletion_preserves_last_active_administrator(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, engine = account_client
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert user is not None
+        assert other_user is not None
+
+        user.is_admin = True
+
+        # An inactive administrator must not satisfy the policy.
+        other_user.is_admin = True
+        other_user.is_active = False
+
+        session.commit()
+
+    login_web(client)
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": TEST_PASSWORD},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == ("The last active administrator cannot be deleted.")
+
+    assert client.get(BASE_URL).status_code == 200
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+
+        assert user is not None
+        assert user.is_active
+        assert user.is_admin
+
+
+def test_account_deletion_requires_authentication_and_csrf(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    payload = {"current_password": TEST_PASSWORD}
+
+    unauthenticated = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json=payload,
+        headers=ORIGIN,
+    )
+
+    assert unauthenticated.status_code == 401
+
+    login_web(client)
+
+    cross_origin = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json=payload,
+        headers={"Origin": "https://untrusted.example.com"},
+    )
+
+    assert cross_origin.status_code == 403
+    assert client.get(BASE_URL).status_code == 200
+
+
+def test_account_deletion_does_not_expose_sensitive_validation_input(
+    account_client: tuple[TestClient, Engine],
+) -> None:
+    client, _ = account_client
+
+    login_web(client)
+
+    sensitive_value = "sensitive-password-" + "x" * 1024
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={
+            "current_password": sensitive_value,
+            "unexpected-sensitive-field": TEST_PASSWORD,
+        },
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 422
+    assert response.headers["Cache-Control"] == "no-store"
+
+    assert sensitive_value not in response.text
+    assert TEST_PASSWORD not in response.text
+    assert "unexpected-sensitive-field" not in response.text
+
+    for error in response.json()["detail"]:
+        assert set(error) == {"type", "loc", "msg"}
+
+    assert client.get(BASE_URL).status_code == 200
+
+
+def test_account_deletion_rolls_back_on_database_failure(
+    populated_export_client: tuple[TestClient, Engine, dict[str, str]],
+) -> None:
+    client, engine, _ = populated_export_client
+
+    with Session(engine) as session:
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert other_user is not None
+
+        other_user.is_admin = True
+
+        session.execute(
+            text(
+                """
+                CREATE TRIGGER prevent_test_account_deletion
+                AFTER DELETE ON users
+                BEGIN
+                    SELECT RAISE(ABORT, 'Forced account deletion failure');
+                END
+                """
+            )
+        )
+
+        session.commit()
+
+    login_web(client)
+
+    before_response = client.get(EXPORT_URL)
+    assert before_response.status_code == 200
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": TEST_PASSWORD},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == ("Account deletion could not be completed.")
+
+    assert "Forced account deletion failure" not in response.text
+    assert client.get(BASE_URL).status_code == 200
+
+    after_response = client.get(EXPORT_URL)
+    assert after_response.status_code == 200
+
+    before = before_response.json()
+    after = after_response.json()
+
+    assert after["data"] == before["data"]
+    assert after["reference_data"] == before["reference_data"]

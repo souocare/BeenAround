@@ -7,7 +7,6 @@ from typing import Annotated
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
-from app.schemas.account import PasswordChangeRequest
 
 from app.core.access_tokens import AccessTokenService, InvalidAccessTokenError
 from app.core.auth_constants import WEB_SESSION_COOKIE
@@ -17,12 +16,7 @@ from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.services.auth_sessions import AuthSessionService, normalize_datetime
-from app.services.password_change import (
-    InvalidCurrentPasswordError,
-    InvalidPasswordChangeSessionError,
-    PasswordReuseError,
-    change_password,
-)
+
 
 DatabaseSession = Annotated[Session, Depends(get_db)]
 ApplicationSettings = Annotated[Settings, Depends(get_settings)]

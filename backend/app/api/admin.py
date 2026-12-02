@@ -43,13 +43,13 @@ from app.services.user_administration import (
     AdminSelfSessionRevocationError,
     AdminUserAlreadyExistsError,
     AdminUserNotFoundError,
-    LastActiveAdministratorError,
     create_admin_user,
     reset_admin_user_password,
     revoke_admin_user_sessions,
     set_admin_user_active,
     set_admin_user_privileges,
 )
+from app.services.administrator_policy import LastActiveAdministratorError
 from app.services.admin_authorization import (
     InvalidActingAdministratorError,
     InvalidActingAdministratorSessionError,
@@ -70,6 +70,7 @@ router = APIRouter(
     tags=["Administration"],
     dependencies=[Depends(require_api_admin)],
 )
+
 
 @router.get(
     "/overview",

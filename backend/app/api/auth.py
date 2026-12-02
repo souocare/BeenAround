@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.auth_session import AuthSessionType
 from app.repositories.auth_sessions import AuthSessionRepository
+from app.api.session_cookies import clear_web_session_cookie
 from app.schemas.auth import (
     AuthenticatedUserResponse,
     AuthSessionResponse,
@@ -193,12 +194,9 @@ def logout(
         user_id=authentication.user.id,
     )
 
-    response.delete_cookie(
-        key=WEB_SESSION_COOKIE,
-        path="/api/v1",
-        secure=settings.environment != "development",
-        httponly=True,
-        samesite="lax",
+    clear_web_session_cookie(
+        response=response,
+        settings=settings,
     )
 
     response.headers["Cache-Control"] = "no-store"

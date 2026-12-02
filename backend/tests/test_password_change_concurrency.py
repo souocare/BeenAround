@@ -27,12 +27,11 @@ from app.services.auth_sessions import (
     AuthSessionService,
     InvalidRefreshTokenError,
 )
+from app.services.account_security import InvalidCurrentPasswordError
 from app.services.password_change import (
-    InvalidCurrentPasswordError,
     InvalidPasswordChangeSessionError,
     change_password,
 )
-
 
 
 OLD_PASSWORD = "original-password-123"

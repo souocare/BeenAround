@@ -14,8 +14,8 @@ from app.db.session import create_database_engine
 from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.user import User
 from app.schemas.account import PasswordChangeRequest
+from app.services.account_security import InvalidCurrentPasswordError
 from app.services.password_change import (
-    InvalidCurrentPasswordError,
     InvalidPasswordChangeSessionError,
     PasswordReuseError,
     change_password,

@@ -5,7 +5,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
@@ -14,6 +14,9 @@ from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.admin import (
     AdminUserCreateRequest,
     AdminUserPasswordResetRequest,
+)
+from app.services.administrator_policy import (
+    ensure_administrator_can_be_removed,
 )
 from app.services.admin_authorization import authorize_admin_mutation
 from app.services.user_creation import (
@@ -34,10 +37,6 @@ class AdminSelfDeactivationError(Exception):
     """An administrator cannot deactivate their own account."""
 
 
-class LastActiveAdministratorError(Exception):
-    """The operation would leave the instance without an active administrator."""
-
-
 class AdminSelfDemotionError(Exception):
     """Administrators cannot remove their own administrator privileges."""
 
@@ -52,20 +51,6 @@ class AdminPasswordReuseError(Exception):
 
 class AdminSelfSessionRevocationError(Exception):
     """Administrators must manage their own sessions through account settings."""
-
-
-def _count_active_administrators(session: Session) -> int:
-    """Count accounts currently eligible to administer the instance."""
-
-    return (
-        session.scalar(
-            select(func.count(User.id)).where(
-                User.is_active.is_(True),
-                User.is_admin.is_(True),
-            )
-        )
-        or 0
-    )
 
 
 def create_admin_user(
@@ -118,6 +103,7 @@ def create_admin_user(
         session.rollback()
         raise
 
+
 def set_admin_user_active(
     *,
     session: Session,
@@ -154,20 +140,18 @@ def set_admin_user_active(
             raise AdminUserNotFoundError("User account not found.")
 
         if not is_active and user.id == administrator_id:
-            raise AdminSelfDeactivationError(
-                "Administrators cannot deactivate their own account."
-            )
+            raise AdminSelfDeactivationError("Administrators cannot deactivate their own account.")
 
         if user.is_active == is_active:
             session.commit()
             session.refresh(user)
             return user
 
-        if not is_active and user.is_admin:
-            if _count_active_administrators(session) <= 1:
-                raise LastActiveAdministratorError(
-                    "The last active administrator cannot be deactivated."
-                )
+        if not is_active:
+            ensure_administrator_can_be_removed(
+                session=session,
+                user=user,
+            )
 
         user.is_active = is_active
 
@@ -224,20 +208,18 @@ def set_admin_user_privileges(
             raise AdminUserNotFoundError("User account not found.")
 
         if not is_admin and user.id == administrator_id:
-            raise AdminSelfDemotionError(
-                "Administrators cannot remove their own privileges."
-            )
+            raise AdminSelfDemotionError("Administrators cannot remove their own privileges.")
 
         if user.is_admin == is_admin:
             session.commit()
             session.refresh(user)
             return user
 
-        if not is_admin and user.is_admin and user.is_active:
-            if _count_active_administrators(session) <= 1:
-                raise LastActiveAdministratorError(
-                    "The last active administrator cannot be demoted."
-                )
+        if not is_admin:
+            ensure_administrator_can_be_removed(
+                session=session,
+                user=user,
+            )
 
         user.is_admin = is_admin
 
@@ -304,9 +286,7 @@ def reset_admin_user_password(
             new_password,
             target.password_hash,
         ):
-            raise AdminPasswordReuseError(
-                "New password must differ from the current password."
-            )
+            raise AdminPasswordReuseError("New password must differ from the current password.")
 
         target.password_hash = hash_password(new_password)
 

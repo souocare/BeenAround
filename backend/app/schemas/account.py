@@ -87,3 +87,17 @@ class PasswordChangeRequest(BaseModel):
         min_length=12,
         max_length=1024,
     )
+
+
+class AccountDeletionRequest(BaseModel):
+    """Request to permanently delete the authenticated account."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    current_password: SecretStr = Field(
+        min_length=1,
+        max_length=1024,
+    )
