@@ -67,6 +67,10 @@ import '../../preferences/presentation/appearance_theme_mapper.dart';
 import '../../preferences/data/api_continent_assignments_repository.dart';
 import '../../preferences/domain/continent_assignments_repository.dart';
 import 'package:beenaround/features/administration/domain/instance_settings_repository.dart';
+import '../../account/data/api_personal_import_repository.dart';
+import '../../account/data/device_personal_import_file_picker.dart';
+import '../../account/domain/personal_import_repository.dart';
+import '../../account/domain/personal_import_file_picker.dart';
 
 class AuthenticationDependencies {
   const AuthenticationDependencies({
@@ -329,6 +333,13 @@ class _AuthenticatedSessionState extends State<_AuthenticatedSession> {
         RepositoryProvider<PersonalExportRepository>(
           create: (_) =>
               ApiPersonalExportRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<PersonalImportRepository>(
+          create: (_) =>
+              ApiPersonalImportRepository(apiClient: widget.apiClient),
+        ),
+        RepositoryProvider<PersonalImportFilePicker>(
+          create: (_) => const DevicePersonalImportFilePicker(),
         ),
         RepositoryProvider<SessionsRepository>(
           create: (_) => ApiSessionsRepository(apiClient: widget.apiClient),

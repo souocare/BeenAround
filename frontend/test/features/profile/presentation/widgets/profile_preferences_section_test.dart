@@ -32,7 +32,7 @@ class TestPreferencesCubit extends Cubit<PreferencesState>
   }
 
   @override
-  Future<void> loadPreferences() async {
+  Future<void> loadPreferences({bool force = false}) async {
     loadCalls++;
 
     emit(const PreferencesState(phase: PreferencesPhase.loading));

@@ -1,4 +1,5 @@
 import 'package:beenaround/features/account/presentation/navigation/open_personal_export.dart';
+import 'package:beenaround/features/account/presentation/navigation/open_personal_import.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_instance_settings.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_server_overview.dart';
 import 'package:beenaround/features/administration/presentation/navigation/open_user_management.dart';
@@ -17,12 +18,45 @@ import '../../application/profile_statistics_cubit.dart';
 import '../widgets/profile_statistics.dart';
 import '../../../account/presentation/navigation/open_personal_information.dart';
 import '../../../account/presentation/navigation/open_change_password.dart';
+import '../../../auth/application/auth_cubit.dart';
+import '../../../explore/application/explore_cubit.dart';
+import '../../../preferences/application/preferences_cubit.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({required this.user, required this.onLogout, super.key});
 
   final AuthenticatedUser user;
   final Future<void> Function() onLogout;
+
+  Future<void> _openPersonalImport(BuildContext context) async {
+    final authCubit = context.read<AuthCubit>();
+    final sessionGeneration = authCubit.sessionGeneration;
+    final userId = authCubit.state.user?.id;
+
+    final exploreCubit = context.read<ExploreCubit>();
+    final preferencesCubit = context.read<PreferencesCubit>();
+    final statisticsCubit = context.read<ProfileStatisticsCubit>();
+
+    final mayHaveChanged = await openPersonalImport(context);
+
+    if (!mayHaveChanged ||
+        !context.mounted ||
+        authCubit.isClosed ||
+        authCubit.sessionGeneration != sessionGeneration ||
+        !authCubit.state.isAuthenticated ||
+        authCubit.state.user?.id != userId) {
+      return;
+    }
+
+    await Future.wait<void>([
+      if (!exploreCubit.isClosed) exploreCubit.refresh(),
+
+      if (!preferencesCubit.isClosed)
+        preferencesCubit.loadPreferences(force: true),
+
+      if (!statisticsCubit.isClosed) statisticsCubit.load(),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +139,17 @@ class ProfilePage extends StatelessWidget {
                       title: 'Export My Data',
                       subtitle: 'Download your personal travel history.',
                       onTap: () => openPersonalExport(context),
+                    ),
+
+                    Builder(
+                      builder: (context) {
+                        return ProfileSettingsTile(
+                          icon: Icons.upload_file_outlined,
+                          title: 'Import My Data',
+                          subtitle: 'Restore or merge your travel history.',
+                          onTap: () => _openPersonalImport(context),
+                        );
+                      },
                     ),
 
                     const ProfileSettingsTile(

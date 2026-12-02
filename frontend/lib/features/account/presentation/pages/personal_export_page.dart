@@ -219,7 +219,7 @@ class _ExportFormat extends StatelessWidget {
       title: 'File format',
       footer:
           'The versioned JSON format is designed for data '
-          'portability and future import into BeenAround.',
+          'portability and can be imported into BeenAround.',
       children: [
         _ExportItem(
           icon: Icons.data_object,

@@ -98,8 +98,16 @@ class PreferencesCubit extends Cubit<PreferencesState> {
   }
 
   /// Loads the authenticated user's preferences.
-  Future<void> loadPreferences() async {
-    if (!_hasValidAuthentication() || _operationInProgress) {
+  /// Loads the authenticated user's preferences.
+  ///
+  /// A forced reload supersedes an earlier read operation without
+  /// interrupting an active preference update.
+  Future<void> loadPreferences({bool force = false}) async {
+    if (!_hasValidAuthentication()) {
+      return;
+    }
+
+    if (_operationInProgress && (!force || state.isSaving)) {
       return;
     }
 

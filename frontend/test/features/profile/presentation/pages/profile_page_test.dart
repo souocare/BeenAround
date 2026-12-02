@@ -54,7 +54,7 @@ class TestPreferencesCubit extends Cubit<PreferencesState>
   int distanceUnitUpdateCalls = 0;
 
   @override
-  Future<void> loadPreferences() async {}
+  Future<void> loadPreferences({bool force = false}) async {}
 
   @override
   Future<void> updateAppearance(AppearancePreference appearance) async {
