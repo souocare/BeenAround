@@ -29,7 +29,16 @@ services:
       context: ./backend
       dockerfile: Dockerfile
 
-    command: ["alembic", "upgrade", "head"]
+    volumes:
+      - ${BEENAROUND_DATA_DIR:-./data}:/data
+      - ${BEENAROUND_CATALOG_DIR:-./data/catalogs}:/catalogs:ro
+
+    command:
+      - sh
+      - -c
+      - |
+        alembic upgrade head &&
+        exec python -m scripts.initialize_catalogs --aviation-catalog-dir /catalogs
 
     restart: "no"
 

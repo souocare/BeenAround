@@ -4,18 +4,18 @@ import argparse
 import csv
 import io
 import json
+import math
 import zipfile
 from dataclasses import asdict, dataclass
+from importlib.resources import as_file, files
 from pathlib import Path
-import math
 
-from sqlalchemy import Engine, bindparam, select, update
+from sqlalchemy import Engine, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.config import get_settings
 from app.db.session import create_database_engine
 from app.models.city import City
-
 
 CATALOG_MEMBER = "cities1000.csv"
 
@@ -92,6 +92,7 @@ def import_cities(
     *,
     engine: Engine,
     catalog_path: Path,
+    only_if_empty: bool = False,
 ) -> ImportReport:
     processed = 0
     inserted = 0
@@ -100,6 +101,18 @@ def import_cities(
     city_table = City.__table__
 
     with engine.begin() as connection:
+        if only_if_empty:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+            existing = connection.scalar(select(city_table.c.id).limit(1))
+
+            if existing is not None:
+                return ImportReport(
+                    processed=0,
+                    inserted=0,
+                    updated=0,
+                )
+
         with zipfile.ZipFile(catalog_path) as archive:
             with archive.open(CATALOG_MEMBER) as raw_file:
                 text_file = io.TextIOWrapper(
@@ -107,16 +120,24 @@ def import_cities(
                     encoding="utf-8",
                     newline="",
                 )
+
                 reader = csv.DictReader(text_file)
 
                 if reader.fieldnames != list(CATALOG_FIELDS):
                     raise ValueError("Unexpected city catalog schema.")
 
                 batch = []
+                seen_ids: set[int] = set()
 
                 for line_number, row in enumerate(reader, start=2):
                     try:
                         city = parse_catalog_row(row)
+
+                        if city["id"] in seen_ids:
+                            raise ValueError("Duplicate city ID.")
+
+                        seen_ids.add(city["id"])
+
                     except ValueError as exc:
                         raise ValueError(f"Invalid city at CSV line {line_number}: {exc}") from exc
 
@@ -128,9 +149,11 @@ def import_cities(
                             city_table,
                             batch,
                         )
+
                         inserted += batch_inserted
                         updated += batch_updated
                         processed += len(batch)
+
                         batch.clear()
 
                 if batch:
@@ -139,9 +162,13 @@ def import_cities(
                         city_table,
                         batch,
                     )
+
                     inserted += batch_inserted
                     updated += batch_updated
                     processed += len(batch)
+
+                if processed == 0:
+                    raise ValueError("The city catalog is empty.")
 
     return ImportReport(
         processed=processed,
@@ -181,7 +208,7 @@ def main() -> None:
     parser.add_argument(
         "--catalog",
         type=Path,
-        default=Path(__file__).resolve().parents[2] / "app/data/cities1000.csv.zip",
+        default=None,
     )
 
     args = parser.parse_args()
@@ -189,10 +216,19 @@ def main() -> None:
     engine = create_database_engine(get_settings().database_url)
 
     try:
-        report = import_cities(
-            engine=engine,
-            catalog_path=args.catalog,
-        )
+        if args.catalog is not None:
+            report = import_cities(
+                engine=engine,
+                catalog_path=args.catalog,
+            )
+        else:
+            resource = files("app.data").joinpath("cities1000.csv.zip")
+
+            with as_file(resource) as catalog_path:
+                report = import_cities(
+                    engine=engine,
+                    catalog_path=catalog_path,
+                )
     finally:
         engine.dispose()
 
