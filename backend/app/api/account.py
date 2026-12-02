@@ -15,6 +15,7 @@ from app.api.personal_import import router as personal_import_router
 from app.api.sensitive_route import AccountSecurityRoute
 from app.api.session_cookies import clear_web_session_cookie
 from app.models.auth_session import AuthSessionType
+from app.repositories.account_deletion import AccountDeletionIntegrityError
 from app.repositories.personal_export import PersonalExportIntegrityError
 from app.repositories.user_continent_overrides import (
     UserContinentOverrideRepository,
@@ -232,7 +233,7 @@ def delete_my_account(
             headers={"Cache-Control": "no-store"},
         ) from error
 
-    except IntegrityError as error:
+    except (IntegrityError, AccountDeletionIntegrityError) as error:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Account deletion could not be completed.",

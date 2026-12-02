@@ -7,13 +7,16 @@ from sqlalchemy.orm import Session
 from app.core.security import verify_password
 from app.models.auth_session import AuthSession
 from app.models.user import User
+from app.repositories.account_deletion import (
+    ensure_account_deletion_integrity,
+)
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.account import AccountDeletionRequest
 from app.services.account_security import InvalidCurrentPasswordError
-from app.services.auth_sessions import normalize_datetime
 from app.services.administrator_policy import (
     ensure_administrator_can_be_removed,
 )
+from app.services.auth_sessions import normalize_datetime
 
 
 class InvalidAccountDeletionSessionError(Exception):
@@ -95,6 +98,11 @@ def delete_account(
         ensure_administrator_can_be_removed(
             session=session,
             user=current_user,
+        )
+        # Prevent cascading changes across account ownership boundaries.
+        ensure_account_deletion_integrity(
+            session=session,
+            user_id=user_id,
         )
 
         # Database foreign keys remove all owned personal records,

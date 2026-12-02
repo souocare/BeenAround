@@ -1,8 +1,9 @@
 """Integration tests for authenticated personal account endpoints."""
 
-from collections.abc import Generator
-from pathlib import Path
 import json
+from collections.abc import Generator
+from datetime import date, time
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,22 +12,18 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
-from app.models.user import User
-from app.models.user_preferences import UserPreferences
-from app.models.country import Country
-from app.models.user_continent_override import UserContinentOverride
-from app.schemas.personal_export import PersonalExport
-from datetime import date, time
-
 from app.models.airline import Airline
 from app.models.airport import Airport
+from app.models.auth_session import AuthSession
 from app.models.city import City
 from app.models.city_visit import CityVisit
+from app.models.country import Country
 from app.models.country_visit import CountryVisit
 from app.models.flight import Flight
 from app.models.residence import Residence
@@ -34,25 +31,29 @@ from app.models.trip import Trip
 from app.models.trip_city_visit import TripCityVisit
 from app.models.trip_country_visit import TripCountryVisit
 from app.models.trip_flight import TripFlight
+from app.models.user import User
+from app.models.user_continent_override import UserContinentOverride
+from app.models.user_preferences import UserPreferences
 from app.models.wishlist_entry import WishlistEntry
-from app.repositories.personal_import import PersonalImportRepository
-from app.repositories.personal_import import PersonalImportRepository
-from app.services.personal_import_plan import PersonalImportPlan
-from app.models.auth_session import AuthSession
-from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.repositories.personal_import import (
     PersonalImportIntegrityError,
     PersonalImportRepository,
 )
+from app.schemas.personal_export import PersonalExport
+from app.schemas.personal_import import (
+    PersonalImportDocumentError,
+    parse_personal_import,
+)
+from app.services.continent_assignment_policy import (
+    CONTINENT_ASSIGNMENT_OPTIONS,
+)
 from app.services.personal_import_plan import (
     PersonalImportConflictCode,
+    PersonalImportPlan,
     PersonalImportRecordKind,
 )
 from app.services.personal_import_planning import (
     build_personal_import_plan,
-)
-from app.services.personal_import_remapping import (
-    remap_personal_import,
 )
 from app.services.personal_import_references import (
     CatalogReferenceKind,
@@ -60,15 +61,11 @@ from app.services.personal_import_references import (
     CatalogResolutionIssueCode,
     PersonalImportReferenceResolver,
 )
-from app.schemas.personal_import import (
-    PersonalImportDocumentError,
-    parse_personal_import,
+from app.services.personal_import_remapping import (
+    remap_personal_import,
 )
 from app.services.personal_import_validation import (
     validate_personal_import,
-)
-from app.services.continent_assignment_policy import (
-    CONTINENT_ASSIGNMENT_OPTIONS,
 )
 
 BASE_URL = "/api/v1/account/me"
@@ -3908,3 +3905,95 @@ def test_account_deletion_rolls_back_on_database_failure(
 
     assert after["data"] == before["data"]
     assert after["reference_data"] == before["reference_data"]
+
+
+def test_account_deletion_rejects_cross_user_relationships(
+    populated_export_client: tuple[TestClient, Engine, dict[str, str]],
+) -> None:
+    """Account deletion must not modify another user's personal records."""
+
+    client, engine, ids = populated_export_client
+
+    country_visit_id = UUID(ids["country_visit"])
+
+    with Session(engine) as session:
+        user = session.scalar(select(User).where(User.username == "goncalo"))
+        other_user = session.scalar(select(User).where(User.username == "anotheruser"))
+
+        assert user is not None
+        assert other_user is not None
+
+        user_id = user.id
+        other_user_id = other_user.id
+
+        # Ensure administrator protection does not mask the
+        # ownership integrity check.
+        other_user.is_admin = True
+
+        country_visit = session.get(CountryVisit, country_visit_id)
+
+        assert country_visit is not None
+        assert country_visit.user_id == user_id
+
+        other_city_visit = session.scalar(
+            select(CityVisit).where(CityVisit.user_id == other_user_id).limit(1)
+        )
+
+        assert other_city_visit is not None
+
+        other_city_visit_id = other_city_visit.id
+
+        # Simulate an inconsistent relationship that bypassed
+        # the application's ownership validation.
+        other_city_visit.country_visit_id = country_visit_id
+
+        session.commit()
+
+    mobile_headers = login_mobile(client)
+    login_web(client)
+
+    response = client.request(
+        "DELETE",
+        DELETE_ACCOUNT_URL,
+        json={"current_password": TEST_PASSWORD},
+        headers=ORIGIN,
+    )
+
+    assert response.status_code == 500, response.text
+    assert response.json() == {"detail": "Account deletion could not be completed."}
+    assert response.headers["Cache-Control"] == "no-store"
+
+    with Session(engine) as session:
+        assert session.get(User, user_id) is not None
+        assert session.get(User, other_user_id) is not None
+
+        country_visit = session.get(
+            CountryVisit,
+            country_visit_id,
+        )
+
+        assert country_visit is not None
+        assert country_visit.user_id == user_id
+
+        other_city_visit = session.get(
+            CityVisit,
+            other_city_visit_id,
+        )
+
+        assert other_city_visit is not None
+        assert other_city_visit.user_id == other_user_id
+
+        # The failed deletion must not trigger ON DELETE SET NULL.
+        assert other_city_visit.country_visit_id == country_visit_id
+
+    # Both authentication methods must remain valid.
+    assert WEB_SESSION_COOKIE in client.cookies
+    assert client.get(BASE_URL).status_code == 200
+
+    assert (
+        client.get(
+            BASE_URL,
+            headers=mobile_headers,
+        ).status_code
+        == 200
+    )
