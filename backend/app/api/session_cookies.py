@@ -4,6 +4,7 @@ from fastapi import Response
 
 from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings
+from app.core.version import API_PREFIX
 
 
 def clear_web_session_cookie(
@@ -15,7 +16,7 @@ def clear_web_session_cookie(
 
     response.delete_cookie(
         key=WEB_SESSION_COOKIE,
-        path="/api/v1",
+        path=API_PREFIX,
         secure=settings.environment != "development",
         httponly=True,
         samesite="lax",

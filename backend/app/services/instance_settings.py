@@ -7,9 +7,9 @@ from uuid import UUID
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.version import API_VERSION, get_application_version
 from app.models.instance_settings import InstanceSettings
 from app.repositories.instance_settings import InstanceSettingsRepository
-from app.services.registration_policy import is_public_registration_enabled
 from app.schemas.instance_settings import (
     InstanceSettingsResponse,
     InstanceSettingsUpdateRequest,
@@ -17,6 +17,7 @@ from app.schemas.instance_settings import (
 )
 from app.services.admin_authorization import authorize_admin_mutation
 from app.services.auth_sessions import normalize_datetime
+from app.services.registration_policy import is_public_registration_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +36,7 @@ def require_instance_settings(
     if settings is None:
         logger.warning("Persistent instance settings are missing.")
 
-        raise InstanceSettingsUnavailableError(
-            "Instance settings are temporarily unavailable."
-        )
+        raise InstanceSettingsUnavailableError("Instance settings are temporarily unavailable.")
 
     return settings
 
@@ -170,6 +169,8 @@ def get_public_info(
             instance_name=settings.instance_name,
             instance_description=settings.instance_description,
             registration_enabled=registration_enabled,
+            server_version=get_application_version(),
+            api_version=API_VERSION,
         )
 
     except DBAPIError as error:

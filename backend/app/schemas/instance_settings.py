@@ -49,9 +49,7 @@ class InstanceSettingsUpdateRequest(BaseModel):
             raise ValueError("Instance name must be a single line.")
 
         if any(category(character) == "Cc" for character in normalized):
-            raise ValueError(
-                "Instance name cannot contain control characters."
-            )
+            raise ValueError("Instance name cannot contain control characters.")
 
         return normalized
 
@@ -63,20 +61,10 @@ class InstanceSettingsUpdateRequest(BaseModel):
         if not isinstance(value, str):
             return value
 
-        normalized = (
-            value.replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .strip()
-        )
+        normalized = value.replace("\r\n", "\n").replace("\r", "\n").strip()
 
-        if any(
-            category(character) == "Cc"
-            and character not in "\n\t"
-            for character in normalized
-        ):
-            raise ValueError(
-                "Instance description cannot contain unsupported control characters."
-            )
+        if any(category(character) == "Cc" and character not in "\n\t" for character in normalized):
+            raise ValueError("Instance description cannot contain unsupported control characters.")
 
         return normalized or None
 
@@ -84,10 +72,7 @@ class InstanceSettingsUpdateRequest(BaseModel):
     def validate_required_fields(self) -> Self:
         """Reject explicit null values for non-nullable settings."""
 
-        if (
-            "instance_name" in self.model_fields_set
-            and self.instance_name is None
-        ):
+        if "instance_name" in self.model_fields_set and self.instance_name is None:
             raise ValueError("Instance name cannot be null.")
 
         if (
@@ -117,3 +102,5 @@ class PublicInstanceInfoResponse(BaseModel):
     instance_name: str
     instance_description: str | None
     registration_enabled: bool
+    server_version: str
+    api_version: str

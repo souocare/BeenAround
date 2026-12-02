@@ -11,13 +11,14 @@ from app.api.dependencies import (
     CurrentUser,
 )
 from app.api.registration_route import RegistrationRoute
+from app.api.session_cookies import clear_web_session_cookie
 from app.core.access_tokens import AccessTokenService
 from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
+from app.core.version import API_PREFIX
 from app.db.session import get_db
 from app.models.auth_session import AuthSessionType
 from app.repositories.auth_sessions import AuthSessionRepository
-from app.api.session_cookies import clear_web_session_cookie
 from app.schemas.auth import (
     AuthenticatedUserResponse,
     AuthSessionResponse,
@@ -157,7 +158,7 @@ def login(
         httponly=True,
         secure=settings.environment != "development",
         samesite="lax",
-        path="/api/v1",
+        path=API_PREFIX,
     )
 
     response.headers["Cache-Control"] = "no-store"

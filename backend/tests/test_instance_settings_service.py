@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.version import get_application_version
 from app.db.session import create_database_engine
 from app.models.auth_session import AuthSession, AuthSessionType
 from app.models.instance_settings import InstanceSettings
@@ -25,7 +26,6 @@ from app.services.instance_settings import (
     get_settings,
     update_settings,
 )
-
 
 ORIGINAL_TIMESTAMP = datetime(
     2020,
@@ -183,9 +183,7 @@ def test_get_settings_rejects_missing_configuration(
         read_settings(engine)
 
     with Session(engine) as session:
-        count = session.scalar(
-            select(func.count()).select_from(InstanceSettings)
-        )
+        count = session.scalar(select(func.count()).select_from(InstanceSettings))
 
         assert count == 0
 
@@ -410,13 +408,9 @@ def test_update_preserves_administrator_and_session_timestamps(
         assert administrator is not None
         assert auth_session is not None
 
-        assert administrator.updated_at == ORIGINAL_TIMESTAMP.replace(
-            tzinfo=None
-        )
+        assert administrator.updated_at == ORIGINAL_TIMESTAMP.replace(tzinfo=None)
 
-        assert auth_session.updated_at == ORIGINAL_TIMESTAMP.replace(
-            tzinfo=None
-        )
+        assert auth_session.updated_at == ORIGINAL_TIMESTAMP.replace(tzinfo=None)
 
 
 def test_update_rejects_missing_configuration(
@@ -554,16 +548,15 @@ def test_unknown_session_cannot_update_settings(
 
     original = read_settings(engine)
 
-    with Session(engine) as session:
-        with pytest.raises(InvalidActingAdministratorSessionError):
-            update_settings(
-                session=session,
-                administrator_id=administrator_id,
-                auth_session_id=uuid4(),
-                data=InstanceSettingsUpdateRequest(
-                    instance_name="Unauthorized change",
-                ),
-            )
+    with Session(engine) as session, pytest.raises(InvalidActingAdministratorSessionError):
+        update_settings(
+            session=session,
+            administrator_id=administrator_id,
+            auth_session_id=uuid4(),
+            data=InstanceSettingsUpdateRequest(
+                instance_name="Unauthorized change",
+            ),
+        )
 
     assert read_settings(engine) == original
 
@@ -625,6 +618,8 @@ def test_public_info_returns_customized_identity(
         "instance_name": "Family Adventures",
         "instance_description": "Our travel journal.",
         "registration_enabled": True,
+        "server_version": get_application_version(),
+        "api_version": "v1",
     }
 
 
@@ -668,9 +663,7 @@ def test_public_info_rejects_missing_configuration(
         read_public_info(engine)
 
     with Session(engine) as session:
-        count = session.scalar(
-            select(func.count()).select_from(InstanceSettings)
-        )
+        count = session.scalar(select(func.count()).select_from(InstanceSettings))
 
         assert count == 0
 
@@ -678,33 +671,35 @@ def test_public_info_rejects_missing_configuration(
 def test_get_settings_translates_database_errors(
     seeded_engine,
 ) -> None:
-    with patch(
-        "app.services.instance_settings."
-        "InstanceSettingsRepository.get_settings",
-        side_effect=OperationalError(
-            "SELECT",
-            {},
-            Exception("Database unavailable"),
+    with (
+        patch(
+            "app.services.instance_settings.InstanceSettingsRepository.get_settings",
+            side_effect=OperationalError(
+                "SELECT",
+                {},
+                Exception("Database unavailable"),
+            ),
         ),
+        pytest.raises(InstanceSettingsUnavailableError),
     ):
-        with pytest.raises(InstanceSettingsUnavailableError):
-            read_settings(seeded_engine)
+        read_settings(seeded_engine)
 
 
 def test_public_info_translates_database_errors(
     seeded_engine,
 ) -> None:
-    with patch(
-        "app.services.instance_settings."
-        "InstanceSettingsRepository.get_settings",
-        side_effect=OperationalError(
-            "SELECT",
-            {},
-            Exception("Database unavailable"),
+    with (
+        patch(
+            "app.services.instance_settings.InstanceSettingsRepository.get_settings",
+            side_effect=OperationalError(
+                "SELECT",
+                {},
+                Exception("Database unavailable"),
+            ),
         ),
+        pytest.raises(InstanceSettingsUnavailableError),
     ):
-        with pytest.raises(InstanceSettingsUnavailableError):
-            read_public_info(seeded_engine)
+        read_public_info(seeded_engine)
 
 
 def test_public_info_translates_setup_query_errors(
@@ -717,16 +712,18 @@ def test_public_info_translates_setup_query_errors(
         allow_public_registration=True,
     )
 
-    with patch(
-        "app.services.registration_policy.any_users_exist",
-        side_effect=OperationalError(
-            "SELECT",
-            {},
-            Exception("Database unavailable"),
+    with (
+        patch(
+            "app.services.registration_policy.any_users_exist",
+            side_effect=OperationalError(
+                "SELECT",
+                {},
+                Exception("Database unavailable"),
+            ),
         ),
+        pytest.raises(InstanceSettingsUnavailableError),
     ):
-        with pytest.raises(InstanceSettingsUnavailableError):
-            read_public_info(engine)
+        read_public_info(engine)
 
 
 def test_update_rolls_back_on_database_error(
@@ -737,25 +734,27 @@ def test_update_rolls_back_on_database_error(
     original = read_settings(engine)
 
     with Session(engine) as session:
-        with patch.object(
-            session,
-            "commit",
-            side_effect=OperationalError(
-                "COMMIT",
-                {},
-                Exception("Database unavailable"),
+        with (
+            patch.object(
+                session,
+                "commit",
+                side_effect=OperationalError(
+                    "COMMIT",
+                    {},
+                    Exception("Database unavailable"),
+                ),
             ),
+            pytest.raises(InstanceSettingsUnavailableError),
         ):
-            with pytest.raises(InstanceSettingsUnavailableError):
-                update_settings(
-                    session=session,
-                    administrator_id=administrator_id,
-                    auth_session_id=auth_session_id,
-                    data=InstanceSettingsUpdateRequest(
-                        instance_name="Must be rolled back",
-                        allow_public_registration=True,
-                    ),
-                )
+            update_settings(
+                session=session,
+                administrator_id=administrator_id,
+                auth_session_id=auth_session_id,
+                data=InstanceSettingsUpdateRequest(
+                    instance_name="Must be rolled back",
+                    allow_public_registration=True,
+                ),
+            )
 
         assert not session.in_transaction()
 
@@ -770,23 +769,25 @@ def test_update_rolls_back_on_unexpected_error(
     original = read_settings(engine)
 
     with Session(engine) as session:
-        with patch.object(
-            session,
-            "commit",
-            side_effect=RuntimeError("Unexpected failure"),
-        ):
-            with pytest.raises(
+        with (
+            patch.object(
+                session,
+                "commit",
+                side_effect=RuntimeError("Unexpected failure"),
+            ),
+            pytest.raises(
                 RuntimeError,
                 match="Unexpected failure",
-            ):
-                update_settings(
-                    session=session,
-                    administrator_id=administrator_id,
-                    auth_session_id=auth_session_id,
-                    data=InstanceSettingsUpdateRequest(
-                        instance_name="Must be rolled back",
-                    ),
-                )
+            ),
+        ):
+            update_settings(
+                session=session,
+                administrator_id=administrator_id,
+                auth_session_id=auth_session_id,
+                data=InstanceSettingsUpdateRequest(
+                    instance_name="Must be rolled back",
+                ),
+            )
 
         assert not session.in_transaction()
 

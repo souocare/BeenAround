@@ -10,9 +10,9 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.access_tokens import AccessTokenService
@@ -24,6 +24,7 @@ from app.db.diagnostics import DatabaseDiagnostics, DatabaseHealth
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
 from app.models.auth_session import AuthSession, AuthSessionType
+from app.models.instance_settings import InstanceSettings
 from app.models.user import User
 from app.repositories.auth_sessions import AuthSessionRepository
 from app.schemas.admin import (
@@ -31,25 +32,22 @@ from app.schemas.admin import (
     AdminUserCreateRequest,
     AdminUserPasswordResetRequest,
 )
-from app.services.auth_sessions import AuthSessionService
+from app.schemas.instance_settings import InstanceSettingsResponse
 from app.services.admin_authorization import (
     InvalidActingAdministratorError,
     InvalidActingAdministratorSessionError,
 )
 from app.services.administrator_policy import LastActiveAdministratorError
+from app.services.auth_sessions import AuthSessionService
+from app.services.instance_settings import InstanceSettingsUnavailableError
 from app.services.user_administration import (
+    AdminUserAlreadyExistsError,
     create_admin_user,
     reset_admin_user_password,
     revoke_admin_user_sessions,
     set_admin_user_active,
     set_admin_user_privileges,
 )
-from app.models.instance_settings import InstanceSettings
-from app.schemas.instance_settings import InstanceSettingsResponse
-from app.services.instance_settings import InstanceSettingsUnavailableError
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
-from app.services.user_administration import AdminUserAlreadyExistsError
 
 ADMIN_OVERVIEW_URL = "/api/v1/admin/overview"
 ADMIN_USERS_URL = "/api/v1/admin/users"
@@ -4292,6 +4290,7 @@ def test_admin_overview_reflects_instance_settings_api_updates(
     assert public_info.status_code == 200
 
     assert public_info.json()["instance_name"] == application["name"]
+    assert public_info.json()["server_version"] == application["version"]
 
 
 def test_admin_overview_uses_deployment_name_when_settings_are_missing(

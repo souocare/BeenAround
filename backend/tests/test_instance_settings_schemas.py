@@ -11,7 +11,6 @@ from app.schemas.instance_settings import (
     PublicInstanceInfoResponse,
 )
 
-
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 
 
@@ -319,6 +318,8 @@ def test_public_response_exposes_only_public_fields(
             "instance_name": "BeenAround",
             "instance_description": "Our travel journal.",
             "registration_enabled": registration_enabled,
+            "server_version": "0.1.0",
+            "api_version": "v1",
             "allow_public_registration": True,
             "created_at": NOW,
             "updated_at": NOW,
@@ -331,6 +332,8 @@ def test_public_response_exposes_only_public_fields(
         "instance_name": "BeenAround",
         "instance_description": "Our travel journal.",
         "registration_enabled": registration_enabled,
+        "server_version": "0.1.0",
+        "api_version": "v1",
     }
 
 
@@ -339,20 +342,26 @@ def test_public_response_supports_missing_description() -> None:
         instance_name="BeenAround",
         instance_description=None,
         registration_enabled=False,
+        server_version="0.1.0",
+        api_version="v1",
     )
 
     assert response.instance_description is None
 
 
 def test_public_response_requires_effective_registration_policy() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as error:
         PublicInstanceInfoResponse.model_validate(
             {
                 "instance_name": "BeenAround",
                 "instance_description": None,
+                "server_version": "0.1.0",
+                "api_version": "v1",
                 "allow_public_registration": True,
             }
         )
+
+    assert error.value.errors()[0]["loc"] == ("registration_enabled",)
 
 
 def test_public_response_does_not_expose_administrative_metadata() -> None:
@@ -360,4 +369,6 @@ def test_public_response_does_not_expose_administrative_metadata() -> None:
         "instance_name",
         "instance_description",
         "registration_enabled",
+        "server_version",
+        "api_version",
     }

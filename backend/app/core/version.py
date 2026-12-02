@@ -1,7 +1,9 @@
-
-"""Application version resolved from installed package metadata."""
+"""Application and API version metadata."""
 
 from importlib.metadata import PackageNotFoundError, version
+
+API_VERSION = "v1"
+API_PREFIX = f"/api/{API_VERSION}"
 
 
 def get_application_version() -> str:

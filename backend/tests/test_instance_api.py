@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth_constants import WEB_SESSION_COOKIE
 from app.core.config import Settings, get_settings
+from app.core.version import get_application_version
 from app.db.base import Base
 from app.db.session import create_database_engine, get_db
 from app.main import create_app
@@ -20,7 +21,6 @@ from app.models.instance_settings import InstanceSettings
 from app.models.user import User
 from app.schemas.instance_settings import PublicInstanceInfoResponse
 from app.services.instance_settings import InstanceSettingsUnavailableError
-
 
 INSTANCE_URL = "/api/v1/instance"
 ADMIN_SETTINGS_URL = "/api/v1/admin/settings"
@@ -48,9 +48,7 @@ def instance_client(
 ) -> Generator[tuple[TestClient, Engine, Settings], None, None]:
     """Provide an isolated installation before initial setup."""
 
-    engine = create_database_engine(
-        f"sqlite:///{tmp_path / 'instance_api.db'}"
-    )
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'instance_api.db'}")
 
     Base.metadata.create_all(engine)
 
@@ -192,6 +190,8 @@ def test_instance_info_is_public(
         "instance_name": "BeenAround",
         "instance_description": None,
         "registration_enabled": False,
+        "server_version": get_application_version(),
+        "api_version": "v1",
     }
 
 
@@ -223,10 +223,7 @@ def test_instance_info_uses_persistent_name(
 
     assert response.json()["instance_name"] == "Family Adventures"
 
-    assert (
-        response.json()["instance_description"]
-        == "Our travel journal."
-    )
+    assert response.json()["instance_description"] == "Our travel journal."
 
     assert response.json()["instance_name"] != settings.app_name
 
@@ -248,10 +245,7 @@ def test_instance_info_supports_unicode_and_multiline_description(
 
     assert response.json()["instance_name"] == "As nossas aventuras 🌍"
 
-    assert (
-        response.json()["instance_description"]
-        == "Portugal\n日本\nEspaña"
-    )
+    assert response.json()["instance_description"] == "Portugal\n日本\nEspaña"
 
 
 def test_instance_info_exposes_only_public_fields(
@@ -276,6 +270,8 @@ def test_instance_info_exposes_only_public_fields(
         "instance_name",
         "instance_description",
         "registration_enabled",
+        "server_version",
+        "api_version",
     }
 
 
@@ -295,6 +291,8 @@ def test_instance_info_matches_public_schema(
     assert public_info.instance_name == "BeenAround"
     assert public_info.instance_description is None
     assert public_info.registration_enabled is False
+    assert public_info.server_version == get_application_version()
+    assert public_info.api_version == "v1"
 
 
 def test_instance_info_does_not_create_authentication_session(
@@ -551,6 +549,8 @@ def test_instance_info_reflects_administrative_updates(
         "instance_name": "Our Adventures",
         "instance_description": "Exploring the world together.",
         "registration_enabled": True,
+        "server_version": get_application_version(),
+        "api_version": "v1",
     }
 
 
@@ -680,10 +680,7 @@ def test_instance_info_does_not_modify_database(
 
         assert settings is not None
 
-        assert (
-            settings.updated_at.replace(tzinfo=UTC)
-            == ORIGINAL_TIMESTAMP
-        )
+        assert settings.updated_at.replace(tzinfo=UTC) == ORIGINAL_TIMESTAMP
 
 
 # ---------------------------------------------------------------------------
@@ -757,13 +754,8 @@ def test_instance_info_setup_lookup_failure_returns_503(
         context,
         executemany,
     ) -> None:
-        if (
-            statement.lstrip().upper().startswith("SELECT")
-            and "FROM USERS" in statement.upper()
-        ):
-            cursor.execute(
-                "SELECT * FROM missing_test_table"
-            )
+        if statement.lstrip().upper().startswith("SELECT") and "FROM USERS" in statement.upper():
+            cursor.execute("SELECT * FROM missing_test_table")
 
     event.listen(
         engine,
@@ -896,26 +888,24 @@ def test_instance_info_openapi_contract(
         operation["responses"],
     )
 
-    response_schema = operation["responses"]["200"]["content"][
-        "application/json"
-    ]["schema"]
+    response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
 
-    assert response_schema["$ref"] == (
-        "#/components/schemas/PublicInstanceInfoResponse"
-    )
+    assert response_schema["$ref"] == ("#/components/schemas/PublicInstanceInfoResponse")
 
-    schema = document["components"]["schemas"][
-        "PublicInstanceInfoResponse"
-    ]
+    schema = document["components"]["schemas"]["PublicInstanceInfoResponse"]
 
     assert set(schema["properties"]) == {
         "instance_name",
         "instance_description",
         "registration_enabled",
+        "server_version",
+        "api_version",
     }
 
     assert set(schema["required"]) == {
         "instance_name",
         "instance_description",
         "registration_enabled",
+        "server_version",
+        "api_version",
     }
