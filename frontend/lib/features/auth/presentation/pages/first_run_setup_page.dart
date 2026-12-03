@@ -1,4 +1,5 @@
 import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
+import 'package:beenaround/features/auth/presentation/widgets/auth_page_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -71,233 +72,216 @@ class _FirstRunSetupPageState extends State<FirstRunSetupPage> {
           current.phase == FirstRunSetupPhase.success,
       listener: (context, state) => widget.onCompleted(),
       builder: (context, state) {
-        return Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.xxl,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Center(
-                          child: BeenAroundWordmark(
-                            axis: Axis.vertical,
-                            logoSize: 96,
-                            fontSize: 28,
-                            spacing: AppSpacing.lg,
-                          ),
-                        ),
-
-                        const SizedBox(height: 28),
-
-                        Text(
-                          'Welcome to BeenAround',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            fontSize: 30,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-
-                        const SizedBox(height: 10),
-
-                        Text(
-                          'Create your administrator account to get started.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            height: 1.5,
-                          ),
-                        ),
-
-                        const SizedBox(height: 36),
-
-                        _field(
-                          context,
-                          label: 'DISPLAY NAME',
-                          controller: _displayNameController,
-                          icon: Icons.badge_outlined,
-                          validator: (value) {
-                            final error = _required(value);
-
-                            if (error != null) {
-                              return error;
-                            }
-
-                            if (value!.trim().length > 100) {
-                              return 'Maximum 100 characters.';
-                            }
-
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        _field(
-                          context,
-                          label: 'USERNAME',
-                          controller: _usernameController,
-                          icon: Icons.person_outline,
-                          validator: (value) {
-                            if (!RegExp(
-                              r'^[a-z0-9_]{3,32}$',
-                            ).hasMatch(value!.trim().toLowerCase())) {
-                              return 'Use 3–32 letters, numbers or underscores.';
-                            }
-
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        _field(
-                          context,
-                          label: 'EMAIL (OPTIONAL)',
-                          controller: _emailController,
-                          icon: Icons.mail_outline,
-                          keyboardType: TextInputType.emailAddress,
-                          validator: (value) {
-                            final email = value?.trim() ?? '';
-
-                            if (email.isEmpty) {
-                              return null;
-                            }
-
-                            if (email.length > 320 ||
-                                !RegExp(
-                                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                                ).hasMatch(email)) {
-                              return 'Enter a valid email address.';
-                            }
-
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        _field(
-                          context,
-                          label: 'PASSWORD',
-                          controller: _passwordController,
-                          icon: Icons.lock_outline,
-                          obscureText: !_showPassword,
-                          suffix: IconButton(
-                            tooltip: 'Toggle password visibility',
-                            onPressed: () {
-                              setState(() {
-                                _showPassword = !_showPassword;
-                              });
-                            },
-                            icon: Icon(
-                              _showPassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value == null || value.length < 12) {
-                              return 'Use at least 12 characters.';
-                            }
-
-                            if (value.length > 1024) {
-                              return 'Maximum 1024 characters.';
-                            }
-
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        _field(
-                          context,
-                          label: 'CONFIRM PASSWORD',
-                          controller: _confirmPasswordController,
-                          icon: Icons.lock_reset_outlined,
-                          obscureText: !_showConfirmPassword,
-                          suffix: IconButton(
-                            tooltip: 'Toggle confirmation visibility',
-                            onPressed: () {
-                              setState(() {
-                                _showConfirmPassword = !_showConfirmPassword;
-                              });
-                            },
-                            icon: Icon(
-                              _showConfirmPassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value != _passwordController.text) {
-                              return 'Passwords do not match.';
-                            }
-
-                            return null;
-                          },
-                        ),
-
-                        if (state.phase == FirstRunSetupPhase.failure) ...[
-                          const SizedBox(height: 20),
-                          _errorMessage(context, state.failure),
-                        ],
-
-                        const SizedBox(height: 30),
-
-                        SizedBox(
-                          height: 52,
-                          child: FilledButton(
-                            onPressed: state.isSubmitting ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.md,
-                                ),
-                              ),
-                            ),
-                            child: state.isSubmitting
-                                ? SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: colors.onPrimary,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Create Administrator Account',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 26),
-
-                        Text(
-                          'Self-hosted. Your data stays yours.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
+        return AuthPageLayout(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Center(
+                  child: BeenAroundWordmark(
+                    axis: Axis.vertical,
+                    logoSize: 96,
+                    fontSize: 28,
+                    spacing: AppSpacing.lg,
                   ),
                 ),
-              ),
+
+                const SizedBox(height: 28),
+
+                Text(
+                  'Welcome to BeenAround',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                Text(
+                  'Create your administrator account to get started.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+
+                const SizedBox(height: 36),
+
+                _field(
+                  context,
+                  label: 'DISPLAY NAME',
+                  controller: _displayNameController,
+                  icon: Icons.badge_outlined,
+                  validator: (value) {
+                    final error = _required(value);
+
+                    if (error != null) {
+                      return error;
+                    }
+
+                    if (value!.trim().length > 100) {
+                      return 'Maximum 100 characters.';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                _field(
+                  context,
+                  label: 'USERNAME',
+                  controller: _usernameController,
+                  icon: Icons.person_outline,
+                  validator: (value) {
+                    if (!RegExp(
+                      r'^[a-z0-9_]{3,32}$',
+                    ).hasMatch(value!.trim().toLowerCase())) {
+                      return 'Use 3–32 letters, numbers or underscores.';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                _field(
+                  context,
+                  label: 'EMAIL (OPTIONAL)',
+                  controller: _emailController,
+                  icon: Icons.mail_outline,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (value) {
+                    final email = value?.trim() ?? '';
+
+                    if (email.isEmpty) {
+                      return null;
+                    }
+
+                    if (email.length > 320 ||
+                        !RegExp(
+                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                        ).hasMatch(email)) {
+                      return 'Enter a valid email address.';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                _field(
+                  context,
+                  label: 'PASSWORD',
+                  controller: _passwordController,
+                  icon: Icons.lock_outline,
+                  obscureText: !_showPassword,
+                  suffix: IconButton(
+                    tooltip: 'Toggle password visibility',
+                    onPressed: () {
+                      setState(() {
+                        _showPassword = !_showPassword;
+                      });
+                    },
+                    icon: Icon(
+                      _showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.length < 12) {
+                      return 'Use at least 12 characters.';
+                    }
+
+                    if (value.length > 1024) {
+                      return 'Maximum 1024 characters.';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                _field(
+                  context,
+                  label: 'CONFIRM PASSWORD',
+                  controller: _confirmPasswordController,
+                  icon: Icons.lock_reset_outlined,
+                  obscureText: !_showConfirmPassword,
+                  suffix: IconButton(
+                    tooltip: 'Toggle confirmation visibility',
+                    onPressed: () {
+                      setState(() {
+                        _showConfirmPassword = !_showConfirmPassword;
+                      });
+                    },
+                    icon: Icon(
+                      _showConfirmPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value != _passwordController.text) {
+                      return 'Passwords do not match.';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                if (state.phase == FirstRunSetupPhase.failure) ...[
+                  const SizedBox(height: 20),
+                  _errorMessage(context, state.failure),
+                ],
+
+                const SizedBox(height: 30),
+
+                SizedBox(
+                  height: 52,
+                  child: FilledButton(
+                    onPressed: state.isSubmitting ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                    ),
+                    child: state.isSubmitting
+                        ? SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.onPrimary,
+                            ),
+                          )
+                        : const Text(
+                            'Create Administrator Account',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                  ),
+                ),
+
+                const SizedBox(height: 26),
+
+                Text(
+                  'Self-hosted. Your data stays yours.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
             ),
           ),
         );

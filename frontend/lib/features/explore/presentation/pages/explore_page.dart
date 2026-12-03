@@ -394,7 +394,8 @@ class _ExploreContentState extends State<_ExploreContent> {
   Widget build(BuildContext context) {
     final useCupertinoSearch =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    final useTopNavigation = MediaQuery.sizeOf(context).width >= 800;
+    final useTopNavigation =
+        MediaQuery.sizeOf(context).width >= AppBreakpoints.desktop;
     final state = widget.state;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
