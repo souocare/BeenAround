@@ -10,6 +10,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/foundation.dart';
 import '../../features/map/presentation/pages/map_page.dart';
 import '../../features/statistics/presentation/pages/statistics_page.dart';
+import '../theme/app_tokens.dart';
 
 class AuthenticatedAppShell extends StatefulWidget {
   const AuthenticatedAppShell({
@@ -28,8 +29,6 @@ class AuthenticatedAppShell extends StatefulWidget {
 }
 
 class _AuthenticatedAppShellState extends State<AuthenticatedAppShell> {
-  static const double _desktopBreakpoint = 800;
-
   AppDestination _selectedDestination = AppDestination.explore;
 
   void _selectDestination(AppDestination destination) {
@@ -93,7 +92,7 @@ class _AuthenticatedAppShellState extends State<AuthenticatedAppShell> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useTopNavigation = constraints.maxWidth >= _desktopBreakpoint;
+        final useTopNavigation = constraints.maxWidth >= AppBreakpoints.desktop;
 
         final useNativeIOSNavigation =
             !kIsWeb &&

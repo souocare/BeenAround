@@ -47,6 +47,7 @@ import '../../../flights/application/flight_catalog_resolver.dart';
 import '../../../flights/domain/flight_repository.dart';
 import '../../../flights/domain/airport_repository.dart';
 import '../../../flights/domain/airline_repository.dart';
+import 'package:beenaround/app/theme/app_tokens.dart';
 
 class ExplorePage extends StatelessWidget {
   const ExplorePage({super.key});
@@ -105,8 +106,6 @@ class _ExploreViewState extends State<_ExploreView> {
 
   bool _showFloatingAddButton = false;
   double? _headerButtonExitOffset;
-
-  static const double _mobileBreakpoint = 800;
 
   final GlobalKey _headerAddButtonKey = GlobalKey();
 
@@ -276,7 +275,8 @@ class _ExploreViewState extends State<_ExploreView> {
             );
           }
 
-          final isMobile = MediaQuery.sizeOf(context).width < _mobileBreakpoint;
+          final isMobile =
+              MediaQuery.sizeOf(context).width < AppBreakpoints.desktop;
           final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
           final floatingButtonBottom = isIOS ? 60.0 : 20.0;
 

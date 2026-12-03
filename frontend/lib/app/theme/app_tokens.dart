@@ -14,3 +14,8 @@ abstract final class AppRadius {
   static const double lg = 16;
   static const double xl = 20;
 }
+
+/// Shared responsive layout breakpoints, expressed in logical pixels.
+abstract final class AppBreakpoints {
+  static const double desktop = 800;
+}
