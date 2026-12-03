@@ -94,6 +94,18 @@ class LicensesAndAttributionsPage extends StatelessWidget {
                             LegalDocument.dataAttributions,
                           ),
                         ),
+
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.font_download_outlined),
+                          title: const Text('Manrope Font'),
+                          subtitle: const Text('SIL Open Font License 1.1'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => openLegalDocument(
+                            context,
+                            LegalDocument.manropeLicense,
+                          ),
+                        ),
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.code_outlined),

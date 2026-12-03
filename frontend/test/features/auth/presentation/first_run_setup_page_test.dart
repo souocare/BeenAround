@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:beenaround/app/theme/app_brand.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:beenaround/features/auth/application/first_run_setup_cubit.dart';
 import 'package:beenaround/features/auth/data/first_run_setup_repository.dart';
 import 'package:beenaround/features/auth/presentation/pages/first_run_setup_page.dart';
@@ -112,11 +114,12 @@ void main() {
 
         expect(scaffold.backgroundColor, isNull);
 
-        final compass = tester.widget<Icon>(
-          find.byIcon(Icons.explore_outlined),
-        );
+        expect(find.byType(BeenAroundLogo), findsOneWidget);
 
-        expect(compass.color, theme.colorScheme.primary);
+        final brandName = tester.widget<Text>(find.text('BeenAround'));
+
+        expect(brandName.style?.fontFamily, AppBrand.fontFamily);
+        expect(brandName.style?.color, theme.colorScheme.onSurface);
       });
 
       testWidgets('validates required fields and password length', (

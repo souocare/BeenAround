@@ -1,4 +1,4 @@
-import 'package:beenaround/core/widgets/beenaround_logo.dart';
+import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -86,15 +86,13 @@ class _AboutBeenAroundPageState extends State<AboutBeenAroundPage> {
 
                   // Application identity
                   // Application identity
-                  const Center(child: BeenAroundLogo(size: 112)),
-
-                  const SizedBox(height: AppSpacing.xl),
-
-                  Text(
-                    'BeenAround',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  // Application identity
+                  const Center(
+                    child: BeenAroundWordmark(
+                      axis: Axis.vertical,
+                      logoSize: 112,
+                      fontSize: 32,
+                      spacing: AppSpacing.lg,
                     ),
                   ),
 

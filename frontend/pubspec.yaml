@@ -80,6 +80,11 @@ flutter:
     - assets/geo/countries/
     - assets/legal/
     - assets/branding/
+    - assets/fonts/manrope/OFL.txt
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/manrope/Manrope-Variable.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

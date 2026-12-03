@@ -1,4 +1,4 @@
-import 'package:beenaround/core/widgets/beenaround_logo.dart';
+import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -86,16 +86,12 @@ class _FirstRunSetupPageState extends State<FirstRunSetupPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Center(child: BeenAroundLogo(size: 96)),
-
-                        const SizedBox(height: 20),
-
-                        Text(
-                          'BeenAround',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
+                        const Center(
+                          child: BeenAroundWordmark(
+                            axis: Axis.vertical,
+                            logoSize: 96,
+                            fontSize: 28,
+                            spacing: AppSpacing.lg,
                           ),
                         ),
 

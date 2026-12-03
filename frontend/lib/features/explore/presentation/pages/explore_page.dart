@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:beenaround/app/theme/app_action_icons.dart';
+import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
 import 'package:beenaround/features/explore/presentation/widgets/destination_filter_bar.dart';
 import 'package:beenaround/features/explore/presentation/widgets/show_add_record.dart';
 import 'package:beenaround/features/flights/application/flights_state.dart';
@@ -393,6 +394,7 @@ class _ExploreContentState extends State<_ExploreContent> {
   Widget build(BuildContext context) {
     final useCupertinoSearch =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final useTopNavigation = MediaQuery.sizeOf(context).width >= 800;
     final state = widget.state;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -465,18 +467,13 @@ class _ExploreContentState extends State<_ExploreContent> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'BeenAround',
-                    style: theme.textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.5,
+              child: useTopNavigation
+                  ? const SizedBox.shrink()
+                  : const BeenAroundWordmark(
+                      logoSize: 40,
+                      fontSize: 28,
+                      spacing: 10,
                     ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(width: 16),
             IconButton.filled(

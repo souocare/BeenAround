@@ -1,4 +1,4 @@
-import 'package:beenaround/core/widgets/beenaround_logo.dart';
+import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
 import 'package:beenaround/features/legal/presentation/widgets/legal_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -63,13 +63,11 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
       padding: const EdgeInsets.only(top: 36),
       child: Column(
         children: [
-          const BeenAroundLogo(size: 96),
-          const SizedBox(height: AppSpacing.xl),
-          Text(
-            'BeenAround',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+          const BeenAroundWordmark(
+            axis: Axis.vertical,
+            logoSize: 96,
+            fontSize: 28,
+            spacing: AppSpacing.lg,
           ),
           const SizedBox(height: AppSpacing.md),
           Text(

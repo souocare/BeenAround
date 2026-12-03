@@ -142,34 +142,40 @@ class _LegalDocumentPageState extends State<LegalDocumentPage> {
                     constraints: const BoxConstraints(maxWidth: 720),
                     child: SizedBox(
                       width: double.infinity,
-                      child: MarkdownBody(
-                        data: snapshot.data!,
-                        selectable: false,
-                        onTapLink: (_, href, _) {
-                          _openLink(href);
-                        },
-                        styleSheet: MarkdownStyleSheet.fromTheme(theme)
-                            .copyWith(
-                              p: theme.textTheme.bodyMedium?.copyWith(
+                      child: widget.document.isMarkdown
+                          ? MarkdownBody(
+                              data: snapshot.data!,
+                              selectable: false,
+                              onTapLink: (_, href, _) {
+                                _openLink(href);
+                              },
+                              styleSheet: MarkdownStyleSheet.fromTheme(theme)
+                                  .copyWith(
+                                    p: theme.textTheme.bodyMedium?.copyWith(
+                                      height: 1.65,
+                                    ),
+                                    h1: theme.textTheme.headlineMedium
+                                        ?.copyWith(fontWeight: FontWeight.bold),
+                                    h2: theme.textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    h3: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    a: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.primary,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                    blockSpacing: AppSpacing.lg,
+                                    listIndent: AppSpacing.xl,
+                                  ),
+                            )
+                          : Text(
+                              snapshot.data!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
                                 height: 1.65,
                               ),
-                              h1: theme.textTheme.headlineMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                              h2: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                              h3: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                              a: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.primary,
-                                decoration: TextDecoration.underline,
-                              ),
-                              blockSpacing: AppSpacing.lg,
-                              listIndent: AppSpacing.xl,
                             ),
-                      ),
                     ),
                   ),
                 ),

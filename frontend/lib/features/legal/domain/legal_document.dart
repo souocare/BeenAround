@@ -8,10 +8,15 @@ enum LegalDocument {
   dataAttributions(
     title: 'Data Sources & Attributions',
     assetPath: 'assets/legal/data_attributions.md',
+  ),
+  manropeLicense(
+    title: 'Manrope Font License',
+    assetPath: 'assets/fonts/manrope/OFL.txt',
   );
 
   const LegalDocument({required this.title, required this.assetPath});
 
   final String title;
   final String assetPath;
+  bool get isMarkdown => assetPath.endsWith('.md');
 }

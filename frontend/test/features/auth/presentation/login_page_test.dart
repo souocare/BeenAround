@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:beenaround/app/theme/app_brand.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:beenaround/features/auth/application/login_cubit.dart';
 import 'package:beenaround/features/auth/data/login_repository.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
@@ -115,11 +117,12 @@ void main() {
 
         expect(scaffold.backgroundColor, isNull);
 
-        final compass = tester.widget<Icon>(
-          find.byIcon(Icons.explore_outlined),
-        );
+        expect(find.byType(BeenAroundLogo), findsOneWidget);
 
-        expect(compass.color, theme.colorScheme.primary);
+        final brandName = tester.widget<Text>(find.text('BeenAround'));
+
+        expect(brandName.style?.fontFamily, AppBrand.fontFamily);
+        expect(brandName.style?.color, theme.colorScheme.onSurface);
       });
 
       testWidgets('validates empty credentials', (tester) async {

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/beenaround_logo.dart';
+import '../../../../app/theme/app_brand.dart';
+import '../../../../app/theme/app_tokens.dart';
+import '../../../../core/widgets/beenaround_wordmark.dart';
 
-/// Displays the public identity of a BeenAround installation.
+/// Displays the application brand and the public identity of an installation.
 class AuthInstanceHeader extends StatelessWidget {
   const AuthInstanceHeader({
-    this.instanceName = 'BeenAround',
+    this.instanceName = AppBrand.name,
     this.instanceDescription,
     super.key,
   });
@@ -19,25 +21,34 @@ class AuthInstanceHeader extends StatelessWidget {
     final colors = theme.colorScheme;
 
     final description = instanceDescription;
+    final hasCustomName = instanceName != AppBrand.name;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Center(child: BeenAroundLogo(size: 96)),
-
-        const SizedBox(height: 20),
-
-        Text(
-          instanceName,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: 19,
-            fontWeight: FontWeight.w600,
+        const Center(
+          child: BeenAroundWordmark(
+            axis: Axis.vertical,
+            logoSize: 96,
+            fontSize: 28,
+            spacing: AppSpacing.lg,
           ),
         ),
 
+        if (hasCustomName) ...[
+          const SizedBox(height: AppSpacing.lg),
+
+          Text(
+            instanceName,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+
         if (description != null && description.trim().isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
 
           Text(
             description,

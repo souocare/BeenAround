@@ -1,8 +1,10 @@
+import 'package:beenaround/app/theme/app_brand.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
 import 'package:beenaround/core/config/server_config.dart';
 import 'package:beenaround/core/config/server_config_repository.dart';
 import 'package:beenaround/core/network/server_probe.dart';
 import 'package:beenaround/core/network/server_probe_result.dart';
+import 'package:beenaround/core/widgets/beenaround_logo.dart';
 import 'package:beenaround/features/server_setup/application/server_setup_cubit.dart';
 import 'package:beenaround/features/server_setup/presentation/pages/server_setup_page.dart';
 import 'package:flutter/material.dart';
@@ -105,11 +107,12 @@ void main() {
 
         expect(scaffold.backgroundColor, isNull);
 
-        final navigationIcon = tester.widget<Icon>(
-          find.byIcon(Icons.navigation_rounded),
-        );
+        expect(find.byType(BeenAroundLogo), findsOneWidget);
 
-        expect(navigationIcon.color, theme.colorScheme.primary);
+        final brandName = tester.widget<Text>(find.text('BeenAround'));
+
+        expect(brandName.style?.fontFamily, AppBrand.fontFamily);
+        expect(brandName.style?.color, theme.colorScheme.onSurface);
       });
 
       testWidgets('Connect is disabled before server verification', (

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import '../../features/map/presentation/pages/map_page.dart';
 import '../../features/statistics/presentation/pages/statistics_page.dart';
 import '../theme/app_tokens.dart';
+import '../../core/widgets/beenaround_wordmark.dart';
 
 class AuthenticatedAppShell extends StatefulWidget {
   const AuthenticatedAppShell({
@@ -127,10 +128,7 @@ class _AuthenticatedAppShellState extends State<AuthenticatedAppShell> {
   PreferredSizeWidget _buildDesktopAppBar(BuildContext context) {
     return AppBar(
       titleSpacing: 24,
-      title: const Text(
-        'BeenAround',
-        style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.5),
-      ),
+      title: const BeenAroundWordmark(logoSize: 32, fontSize: 23, spacing: 10),
       actions: [
         for (final destination in AppDestination.values)
           Padding(
