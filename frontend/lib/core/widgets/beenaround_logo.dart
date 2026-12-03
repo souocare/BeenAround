@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 class BeenAroundLogo extends StatelessWidget {
   const BeenAroundLogo({super.key, this.size = 96}) : assert(size > 0);
 
-  static const String assetPath = 'assets/branding/logo_beenaround.png';
+  static const String assetPath = 'assets/branding/logo_beenaround_compact.png';
 
   final double size;
 
