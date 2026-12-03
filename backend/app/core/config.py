@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     csrf_allowed_origins: list[str] = Field(
         default_factory=list,
     )
+    cors_allowed_origins: list[str] = Field(
+        default_factory=list,
+    )
 
     # Login rate limiting
     login_rate_limit_window_seconds: int = Field(
@@ -116,9 +119,12 @@ class Settings(BaseSettings):
 
         return value
 
-    @field_validator("csrf_allowed_origins")
+    @field_validator(
+        "csrf_allowed_origins",
+        "cors_allowed_origins",
+    )
     @classmethod
-    def validate_csrf_allowed_origins(
+    def validate_allowed_origins(
         cls,
         values: list[str],
     ) -> list[str]:
@@ -128,7 +134,7 @@ class Settings(BaseSettings):
             normalized = normalize_origin(value)
 
             if normalized is None:
-                raise ValueError("CSRF allowed origins must be valid HTTP(S) origins.")
+                raise ValueError("Allowed origins must be valid HTTP(S) origins.")
 
             if normalized not in normalized_origins:
                 normalized_origins.append(normalized)
@@ -168,6 +174,9 @@ class Settings(BaseSettings):
 
             if origin not in self.csrf_allowed_origins:
                 raise ValueError("Public URL must be included in the trusted CSRF origins.")
+
+        if self.cors_allowed_origins:
+            raise ValueError("Cross-origin access is not supported in production.")
 
         return self
 

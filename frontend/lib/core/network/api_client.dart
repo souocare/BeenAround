@@ -3,6 +3,7 @@ import 'package:beenaround/features/auth/application/auth_cubit.dart';
 import 'package:dio/dio.dart';
 
 import '../config/server_config.dart';
+import 'http_client_configuration.dart';
 
 class ApiClient {
   ApiClient({required ServerConfig serverConfig, Dio? dio})
@@ -12,6 +13,8 @@ class ApiClient {
     _dio.options.receiveTimeout = const Duration(seconds: 15);
     _dio.options.sendTimeout = const Duration(seconds: 15);
     _dio.options.headers['Accept'] = 'application/json';
+
+    configureHttpClient(_dio);
   }
 
   final Dio _dio;

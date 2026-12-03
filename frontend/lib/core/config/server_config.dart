@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 class ServerConfig {
   const ServerConfig._(this.baseUrl);
 
+  static const String _webApiUrl = String.fromEnvironment('BEENAROUND_API_URL');
+
   final Uri baseUrl;
 
   bool get isSecure => baseUrl.scheme == 'https';
@@ -39,6 +41,10 @@ class ServerConfig {
   static ServerConfig? forWeb() {
     if (!kIsWeb) {
       return null;
+    }
+
+    if (kDebugMode && _webApiUrl.isNotEmpty) {
+      return ServerConfig.parse(_webApiUrl);
     }
 
     return ServerConfig.parse(Uri.base.origin);
