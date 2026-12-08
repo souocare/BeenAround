@@ -1,594 +1,300 @@
-# BeenAround — Geographic Data Maintenance
+# Geographic and aviation reference data
 
-## 1. Purpose
+BeenAround uses local reference catalogs for destination searches, travel records, statistics and maps. These catalogs are shared across users; visits, residences, flights, wishlists and Trips remain private, user-owned records.
 
-BeenAround uses locally bundled GeoJSON data to render country maps.
+Reference identifiers, rather than names or map polygons, connect personal records to catalog entries. Updating a catalog must preserve those relationships. The normal travel-tracking experience does not require external geographic or aviation APIs.
 
-This document describes the geographic datasets, generation pipeline, update procedure, validation requirements, and maintenance considerations.
+## Sources and attribution
 
-Geographic data updates must remain reproducible and must not modify personal travel records.
+| Source | Dataset or purpose | License recorded by the project |
+| --- | --- | --- |
+| pycountry 26.2.16 | ISO 3166-1 country identifiers and names | LGPL-2.1-only (source library) |
+| country_converter | Country-to-continent reference mapping | Requires verification |
+| Natural Earth | 1:10m Admin 0 Map Units; 1:110m Admin 0 Countries | Public domain |
+| GeoNames | cities1000 | CC BY 4.0 |
+| OurAirports | Airport reference catalog | Public domain |
+| AviationShop | Airline Codes | CC0 1.0 |
+| TimezoneFinder | Offline airport time-zone resolution | Software and underlying data licenses require verification |
 
-## 2. Geographic Data Architecture
+The application's [data attributions](../frontend/assets/legal/data_attributions.md) identify the geographic and aviation sources and describe the transformations applied to their data. MapLibre is the rendering technology, not the source of the geographic boundaries.
 
-The application maintains two different geographic representations.
+Upstream references:
 
-### 2.1 Detailed country geometry
+- Natural Earth: <https://www.naturalearthdata.com/about/terms-of-use/>
+- GeoNames: <https://www.geonames.org/>; [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- OurAirports: <https://ourairports.com/data/>
+- AviationShop: <https://github.com/AviationShop/airline-codes>; [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-**Location**
+Preserve attribution and identify modifications when distributing derived GeoNames catalogs, including the mobile database. The project's MIT license does not replace third-party licenses. The license table records existing project declarations, not an independent verification of redistribution rights. Review the exact upstream releases and their terms before public distribution.
 
-```text
-frontend/assets/geo/countries/
-```
+## Country catalog
 
-Contains individual GeoJSON files identified by ISO 3166-1 alpha-2 country codes.
+The catalog contains 249 ISO 3166-1 countries and territories. Alpha-2 `code` is the canonical primary key; `alpha3_code` supports interoperability with other datasets. Names are display metadata, not identifiers.
 
-Examples:
+The initial JSON snapshot was generated on 2026-10-21 using pycountry 26.2.16. It is stored in `backend/app/data/countries.json`. Migration `207072e16da8` seeds the database from an immutable migration snapshot rather than reading the current JSON at migration time.
 
-```text
-PT.geojson
-ES.geojson
-NO.geojson
-MV.geojson
-```
-
-**Purpose**
-- Detailed rendering of selected countries.
-- Coastlines, islands, and multipart geometries.
-- Country-specific geographic bounds.
-- Interactive Country Details maps.
-
-The initial dataset contains 249 country/territory geometry files.
-
-### 2.2 Simplified world geometry
-
-**Location**
-
-```text
-frontend/assets/geo/world_countries.geojson
-```
-
-**Purpose**
-- Geographic context surrounding the selected country.
-- Neighboring countries and land boundaries.
-- Lightweight background rendering.
-
-The world geometry is deliberately less detailed than the individual country assets.
-
-It must not be replaced automatically with the complete detailed dataset.
-
-## 3. Geographic Source
-
-The initial detailed country geometry is derived from:
-
-**Natural Earth — 1:10m Admin 0 Map Units**
-
-Natural Earth provides geographic boundary data suitable for cartographic visualization.
-
-The country catalog and geographic polygons are separate datasets.
-
-The country catalog uses ISO 3166-1 identifiers, while the geographic dataset requires explicit identifier mapping and validation.
-
-### Important distinction
-
-A country existing in the ISO catalog does not guarantee that the source geographic dataset represents it as a single matching feature.
-
-Geographic features may require:
-- Identifier normalization.
-- Aggregation of multiple features.
-- Handling of territories.
-- Mapping of differing country codes.
-- Validation of missing or duplicated geometry.
-
-The mapping scripts must be used rather than assuming direct identifier compatibility.
-
-## 4. Relevant Files
-
-### Source data
-
-```text
-frontend/assets/geo/source/
-```
-
-Stores geographic source files used by the generation pipeline.
-
-Source data should be retained when required to reproduce the bundled assets.
-
-### Generation scripts
-
-```text
-backend/scripts/
-├── generate_world_geojson.py
-├── generate_country_continents.py
-└── geography/
-    ├── country_mapping.py
-    ├── inspect_dataset.py
-    ├── inspect_geometry_mapping.py
-    ├── prepare_countries.py
-    ├── optimize_geojson.py
-    ├── split_countries.py
-    └── validate_mapping.py
-```
-
-### Geographic tests
-
-```text
-backend/tests/geography/
-```
-
-### Flutter geometry tests
-
-```text
-frontend/test/features/map/
-```
-
-## 5. Detailed Country Geometry Pipeline
-
-The detailed country geometry pipeline consists of three main transformations.
-
-### Step 1 — Prepare country geometry
-
-Script:
-
-```text
-backend/scripts/geography/prepare_countries.py
-```
-
-Produces:
-
-```text
-frontend/assets/geo/countries_detailed.geojson
-```
-
-This stage prepares detailed country geometry using the source dataset and country mapping logic.
-
-### Step 2 — Optimize geometry
-
-Script:
-
-```text
-backend/scripts/geography/optimize_geojson.py
-```
-
-Input:
-
-```text
-frontend/assets/geo/countries_detailed.geojson
-```
-
-Output:
-
-```text
-frontend/assets/geo/countries_detailed_optimized.geojson
-```
-
-The optimized representation reduces the amount of geographic data required for application assets.
-
-### Step 3 — Split country geometry
-
-Script:
-
-```text
-backend/scripts/geography/split_countries.py
-```
-
-Input:
-
-```text
-frontend/assets/geo/countries_detailed_optimized.geojson
-```
-
-Output directory:
-
-```text
-frontend/assets/geo/countries/
-```
-
-Produces individual GeoJSON assets using country identifiers.
-
-### Pipeline summary
-
-```text
-Natural Earth source
-        |
-        v
-prepare_countries.py
-        |
-        v
-countries_detailed.geojson
-        |
-        v
-optimize_geojson.py
-        |
-        v
-countries_detailed_optimized.geojson
-        |
-        v
-split_countries.py
-        |
-        v
-countries/{ISO2}.geojson
-```
-
-The two combined GeoJSON files are intermediate artifacts.
-
-They do not need to remain in the repository after successful generation and validation.
-
-## 6. Updating Detailed Country Geometry
-
-### 6.1 Prepare the environment
-
-Work from the backend directory.
-
-Activate the existing Python virtual environment:
+To regenerate the source JSON, work from the backend directory in a development environment:
 
 ```bash
-source .beenaroundvenv/bin/activate
+python -m pip install pycountry==26.2.16
+python scripts/generate_country_catalog.py
 ```
 
-Confirm the repository is clean before regenerating assets:
+This changes the JSON, not the database. Review changes and introduce a new versioned migration when the database reference catalog needs updating. Never rewrite historical migrations or remove identifiers referenced by personal records. pycountry is not required at application runtime.
+
+See also the [country catalog notes](../backend/app/data/README.md).
+
+## Continents and geographic counting
+
+Migration `5d95bd4df642` provides the initial country-to-continent mapping. `scripts/generate_country_continents.py` reads the country JSON and the country_converter reference dataset through pandas. These generation dependencies must be available in the maintenance environment; their versions need to be recorded for reproducibility.
+
+ISO catalog membership does not establish sovereignty. Geographic counting conventions (UN195, UN197 and all territories) and user-specific continent assignments are separate from catalog identity. A preference must not remove catalog entries or change another user's history.
+
+The preferences and continent overrides are implemented, but their application across Explore, Map and Statistics is not yet complete. Do not interpret every displayed total as using the selected counting convention.
+
+See [ADR 0007](decisions/0007-geographic-counting-and-continent-preferences.md) and [Preferences](features/preferences.md).
+
+## Country geometry
+
+Country geometry is separate from the country database catalog. Natural Earth identifiers do not always correspond directly to ISO codes. Explicit mapping, aggregation and validation are required, particularly for territories and multipart geometries.
+
+| Asset under `frontend/assets/geo/` | Purpose | Observed size |
+| --- | --- | ---: |
+| `countries/{ISO2}.geojson` | Detailed individual country geometry (249 files) | 11 MB combined |
+| `world_countries.geojson` | Lightweight world context | 420 KB |
+| `world_countries_complete.geojson` | Complete world representation used by the main Map | 716 KB |
+| `demo_countries.geojson` | Demonstration geometry | 100 KB |
+| `cities_catalog.sqlite` | Native city reference catalog | 16 MB |
+
+Sizes are development inventory observations, not release requirements. The lightweight and complete world assets serve different purposes and should not be substituted indiscriminately.
+
+### Detailed geometry pipeline
+
+The detailed source is Natural Earth 1:10m Admin 0 Map Units. Place the shapefile and required companion files under `backend/data/geography/source/`, with basename `ne_10m_admin_0_map_units`.
+
+From the backend directory, with development dependencies installed:
 
 ```bash
-git status --short
+python -m scripts.geography.inspect_dataset
+python -m scripts.geography.inspect_geometry_mapping
+python -m scripts.geography.validate_mapping
+python -m scripts.geography.prepare_countries
+python -m scripts.geography.optimize_geojson
+python -m scripts.geography.split_countries
 ```
 
-### 6.2 Update the source dataset
+The preparation script uses `country_mapping.py` to resolve source features and produces `frontend/assets/geo/countries_detailed.geojson`. Optimization rounds coordinates to five decimal places and writes `countries_detailed_optimized.geojson`. Splitting produces individual ISO alpha-2 files in `countries/`.
 
-Obtain the intended Natural Earth release.
+Review missing codes, duplicate mappings, multipart geometry and interior rings. After successful validation, the two intermediate combined files can be removed. Check for obsolete output files rather than assuming regeneration cleans the directory.
 
-Preserve the expected dataset structure and source-file locations.
+### Lightweight world geometry
 
-Do not silently change the geographic dataset version or resolution.
+The separate world generator reads `frontend/assets/geo/source/ne_110m_admin_0_countries.shp` and its companion files. It uses the country JSON for identifier mapping.
 
-Record:
-- Dataset name.
-- Dataset version or release date.
-- Source URL.
-- Download date.
-- Relevant licensing or attribution information.
-
-### 6.3 Inspect and validate the mapping
-
-Review the geographic mapping and validation scripts:
-
-```text
-geography/country_mapping.py
-geography/validate_mapping.py
-geography/inspect_dataset.py
-geography/inspect_geometry_mapping.py
-```
-
-Confirm that all expected ISO country codes can be resolved.
-
-Investigate:
-- Missing countries.
-- Duplicate country codes.
-- Unexpected territories.
-- Invalid geometry.
-- Unexpected geographic extents.
-
-### 6.4 Run the generation pipeline
-
-Run the scripts in this order:
-
-```text
-1. prepare_countries.py
-2. optimize_geojson.py
-3. split_countries.py
-```
-
-Execute them using their supported command-line interfaces and expected working directory.
-
-**Before execution:** inspect each script's entry point to confirm whether it accepts command-line arguments or uses fixed repository-relative paths.
-
-Do not assume that every script implements `--help` or accepts configurable input/output paths.
-
-### 6.5 Validate the generated assets
-
-Confirm:
-- Expected country asset count.
-- Expected ISO alpha-2 filenames.
-- No missing required country geometry.
-- Valid GeoJSON structure.
-- Correct geometry types.
-- Finite coordinate values.
-- Reasonable geographic bounds.
-- Acceptable asset sizes.
-- Compatibility with the Flutter parser.
-
-Compare the newly generated assets against the previous version.
-
-Large unexpected changes should be investigated before committing.
-
-### 6.6 Remove intermediate files
-
-After successful generation and validation, the following files can be removed:
-
-```text
-frontend/assets/geo/countries_detailed.geojson
-frontend/assets/geo/countries_detailed_optimized.geojson
-```
-
-Keep the individual country assets and required source data.
-
-## 7. Updating World Context Geometry
-
-The world context asset is generated separately.
-
-Script:
-
-```text
-backend/scripts/generate_world_geojson.py
-```
-
-Output:
-
-```text
-frontend/assets/geo/world_countries.geojson
-```
-
-The world context should remain lightweight.
-
-When regenerating:
-1. Confirm the source dataset expected by the script.
-2. Review its configuration and entry point.
-3. Generate the world GeoJSON.
-4. Validate its geometry.
-5. Compare its size with the previous asset.
-6. Check representative countries visually.
-7. Run the Flutter geometry tests.
-
-Do not assume that updating detailed country assets automatically updates the world context.
-
-Both datasets must be maintained deliberately.
-
-## 8. Country Continent Data
-
-The repository also contains:
-
-```text
-backend/scripts/generate_country_continents.py
-```
-
-This script concerns geographic country/continent reference information.
-
-It is separate from detailed country polygon generation.
-
-Review its inputs, outputs, and intended consumers before including it in a geographic update.
-
-Do not run it automatically as part of every polygon update unless the source or mapping data it depends on has changed.
-
-## 9. Automated Validation
-
-### Backend
-
-Run from the backend directory:
+From the backend directory:
 
 ```bash
-ruff format --check scripts/geography tests/geography
-ruff check scripts/geography tests/geography
-python -m pytest -q tests/geography/
+python scripts/generate_world_geojson.py
 ```
 
-Include additional generation scripts in Ruff checks when modified.
+The output is `frontend/assets/geo/world_countries.geojson`. Inspect unresolved source features and compare coverage and size against the previous asset.
 
-### Flutter
+The 1:110m source files exist locally but are not tracked in Git. The detailed source is also maintained outside the distributed runtime assets. Preserve the exact source releases or record how to retrieve them. The inspected generator writes only the lightweight world file; a reproducible generation procedure for `world_countries_complete.geojson` has not been established by the current documentation. Do not assume the detailed-country pipeline regenerates it.
 
-Run from the frontend directory:
+## City catalog
+
+GeoNames `cities1000` supplies populated-place reference data. GeoNames numeric IDs are canonical city identifiers. Country codes reference the country catalog; names, ASCII names, coordinates and population support display and search.
+
+The prepared archive `backend/app/data/cities1000.csv.zip` is tracked in Git and used for database initialization. The large city catalog is not embedded in an Alembic migration.
+
+### Preparing the archive
+
+Obtain the intended GeoNames release and retain its original ZIP, containing `cities1000.txt`. Record the release or retrieval date and checksum.
+
+From the backend directory (example local source path):
+
+```bash
+python -m scripts.geography.prepare_cities \
+  --source data/geography/source/cities1000.zip \
+  --countries app/data/countries.json \
+  --output app/data/cities1000.csv.zip
+```
+
+The preparation script validates the 19-field source format, positive GeoNames IDs and duplicate identifiers. GeoNames uses `XK` for Kosovo, which is not present in the ISO catalog; this is an explicit compatibility consideration in the preparation code. Review the preparation report and unexpected country codes rather than silently accepting missing destinations.
+
+Import into a migrated development database:
+
+```bash
+python -m scripts.geography.import_cities --catalog app/data/cities1000.csv.zip
+```
+
+The importer uses the configured database URL. Check the target before execution. Initialization and repeated imports must not be treated as a general-purpose catalog upgrade or synchronization mechanism.
+
+### Native city catalog
+
+Native Flutter clients use a bundled SQLite city catalog for local destination search. Web clients use the backend city API. The mobile catalog is generated from the same reference inputs so that selected IDs resolve on the server.
+
+From the backend directory, using an illustrative catalog version (replace it with the actual recorded version):
+
+```bash
+python -m scripts.geography.build_mobile_catalog \
+  --countries app/data/countries.json \
+  --cities app/data/cities1000.csv.zip \
+  --output ../frontend/assets/geo/cities_catalog.sqlite \
+  --version 2026-12-05
+```
+
+The output SQLite file is tracked. Rebuild and validate it when city reference data changes. Test native and Web search against the same identifiers; a new mobile asset alone does not update an existing server database.
+
+The backend supports paginated city search and batched ID resolution. The `scripts/geography/benchmark_city_search.py` utility can help assess search performance against a representative database.
+
+## Airport catalog
+
+OurAirports provides airport identifiers, names, municipalities, country information, coordinates, type and scheduled-service information. BeenAround retains the numeric source identifier and the OurAirports `ident`, with optional IATA and ICAO codes. Codes and names are not substitutes for stable record identity.
+
+The normalized catalog includes the original source country code and resolved time-zone identifier. Airport search uses SQLite FTS5 with a trigram index where applicable, alongside literal matching and country or scheduled-service filters. The index is maintained through database triggers.
+
+To import a local upstream CSV into a migrated maintenance database:
+
+```bash
+python -m scripts.aviation.import_airports --catalog data/catalogs/airports.csv
+```
+
+The importer validates and normalizes source records in a transaction. Review country mapping, identifiers, coordinates and time-zone coverage. An airport transit does not create a country visit.
+
+### Airport time zones
+
+Airport time zones are resolved offline using TimezoneFinder and stored as IANA time-zone identifiers. Flight timing uses those identifiers with local departure and arrival dates and times to derive elapsed duration. Missing, ambiguous or nonexistent local times must not be converted into invented durations.
+
+Review time-zone changes separately from coordinate changes. The generation environment's TimezoneFinder version and time-zone data provenance should be recorded. See [Flights](features/flights.md) for timing rules.
+
+## Airline catalog
+
+The AviationShop Airline Codes dataset provides airline names, IATA and ICAO codes, callsigns and country names. The normalized catalog includes a numeric database ID and a source key using the `aviationshop:name:` namespace.
+
+```bash
+python -m scripts.aviation.import_airlines --catalog data/catalogs/airlines.csv
+```
+
+Run against a migrated maintenance database with the intended source CSV. The filename above is an example, not a required upstream filename.
+
+Airline codes can be missing or shared. Do not assume that a code or a changed name uniquely identifies an existing airline. Preserve established IDs and source identities when planning updates. Personal data import resolves airline references across instances rather than assuming that local numeric IDs are globally interchangeable.
+
+## Aviation snapshots
+
+The normalized aviation catalogs can be exported independently of personal data. From the backend directory:
+
+```bash
+python -m scripts.aviation.export_catalogs \
+  --database data/catalog-build.db \
+  --output-dir data/catalogs
+```
+
+Use the actual maintenance database path in place of `data/catalog-build.db`. The exporter opens the source SQLite database read-only and reads both catalogs within one read transaction. It selects only reference fields, orders records by ID, normalizes the scheduled-service flag to a JSON boolean and rejects empty catalogs.
+
+| Archive | JSON member |
+| --- | --- |
+| `airports.json.zip` | `airports.json` |
+| `airlines.json.zip` | `airlines.json` |
+
+JSON is compact UTF-8 with non-finite numbers rejected. ZIP member timestamps are fixed and each archive is written to a temporary file before replacement. The two replacements are not atomic as a pair; validate both outputs before publishing them together. Fixed timestamps aid reproducibility but do not guarantee identical compressed bytes across toolchain versions.
+
+Snapshots are provisioned separately from the source repository. They are not personal exports or full database backups. Keep their source versions, checksums and generation environment with the release inventory.
+
+## Initializing an instance
+
+Run migrations before initializing reference catalogs. From the backend directory:
+
+```bash
+alembic upgrade head
+python -m scripts.initialize_catalogs --aviation-catalog-dir data/catalogs
+```
+
+The initializer checks that countries exist, imports the packaged city archive when the city table is empty, then initializes the airport and airline tables from their respective snapshots when empty. The aviation directory defaults to `data/catalogs` or the `BEENAROUND_AVIATION_CATALOG_DIR` environment variable.
+
+The snapshot importer validates the expected JSON members and record fields and preserves snapshot IDs. Existing nonempty aviation tables are skipped rather than replaced. Each catalog is initialized separately; successful earlier imports may remain committed if a later catalog fails.
+
+A fresh installation with empty aviation tables requires both archives. Missing files cause initialization to fail. In Docker, the migration/initialization service must complete successfully before the API starts. This is a distribution prerequisite, not an optional flight-feature download.
+
+See [Docker deployment](deployment/docker.md) and [Troubleshooting](deployment/troubleshooting.md) for operational procedures.
+
+## Updating reference data
+
+Catalog initialization is not an in-place upgrade strategy. Before changing an existing catalog:
+
+1. Identify the upstream release, license, retrieval date and checksum. Record the generation tools and their versions.
+2. Generate or import into a separate maintenance database or staging directory. Do not experiment against the live database.
+3. Compare identifiers, coverage, changed names, coordinates, country assignments and removed entries with the previous release.
+4. Determine whether existing references require a migration or explicit compatibility mapping. Preserve personal records and established identifiers.
+5. Rebuild dependent assets, indexes or snapshots as required. Keep backend and native city catalogs compatible.
+6. Run automated and visual validation. Back up the target instance before applying a reviewed update procedure.
+7. Publish the compatible artifacts and attribution together. Review the diff and commit catalog changes separately from unrelated work.
+
+Do not drop and recreate populated catalog tables to refresh reference data. A changed source identifier requires an explicit migration strategy. No general live catalog replacement workflow is established yet.
+
+## Validation
+
+From the backend directory:
+
+```bash
+ruff format --check scripts tests
+ruff check scripts tests
+python -m pytest -q tests/geography/ tests/aviation/
+python -m pytest -q
+```
+
+From the frontend directory:
 
 ```bash
 dart format --output=none --set-exit-if-changed lib test
 flutter test test/features/map/
-flutter test test/features/explore/country_details_page_test.dart
 flutter test
 flutter analyze
 ```
 
-Any analyzer diagnostics must be reviewed.
+Check catalog uniqueness, referential integrity, expected coverage, valid finite coordinates, search behavior, repeated initialization and failure handling. Validate fresh installation with both snapshots and with missing inputs. Compare asset sizes and confirm that generated GeoJSON can be parsed by the Flutter application.
 
-Existing unrelated warnings should be distinguished from newly introduced problems.
+For geometry changes, inspect representative countries on supported platforms:
 
-## 10. Visual Validation
-
-After updating geographic assets, manually inspect representative countries.
-
-Recommended regression set:
-
-| Country | Validation target |
-|---|---|
-| Spain | Standard continental geography |
-| Norway | High latitudes and complex coastline |
+| Country | Regression target |
+| --- | --- |
+| Spain | Continental geometry and neighboring context |
+| Norway | Complex coastline and high latitudes |
 | Cabo Verde | Island archipelago |
-| Greece | Mainland and numerous islands |
-| Thailand | Elongated geography |
-| Maldives | Very small islands and geographic extent |
+| Greece | Mainland and islands |
+| Thailand | Elongated geographic extent |
+| Maldives | Small islands and initial viewport |
 
-Verify:
-- Country geometry loads successfully.
-- No native MapLibre crashes.
-- Initial viewport is finite.
-- Country boundaries render correctly.
-- Surrounding geographic context is visible.
-- Panning and zooming work.
-- Recenter restores the initial viewport.
-- The selected country uses the expected styling.
+Check initial bounds, selection, styling, panning, zooming and recentering. Include antimeridian and multipart geometries when testing world maps and flight routes. Small islands may be difficult to see at low zoom without being absent from the source data.
 
-The Maldives may remain difficult to distinguish at the initial zoom because of its small island geometries.
+Prefer correcting a mapping or generation stage over editing individual generated GeoJSON files. Document any necessary country-specific correction in the pipeline.
 
-This is a known rendering limitation, not necessarily a missing-data issue.
+## Repository and release considerations
 
-## 11. Updating a Single Country
+The country JSON, prepared city archive, native city SQLite catalog and runtime GeoJSON assets are versioned. Raw world shapefiles and local aviation snapshots are not tracked. Keep intermediate artifacts, temporary inspection output, Python caches and personal databases out of Git.
 
-If only one country's geographic representation needs improvement:
+Before committing a data change, review `git status --short`, `git diff --stat` and `git diff --check`. Inspect untracked files as well as tracked diffs. A source-data manifest with checksums and generation dependencies would make reconstruction more reliable without requiring every upstream archive to be committed.
 
-1. Identify the relevant ISO alpha-2 code.
-2. Inspect the existing country GeoJSON.
-3. Determine whether the problem originates in the source data, country mapping, optimization, or rendering.
-4. Correct the appropriate pipeline stage.
-5. Regenerate the affected data.
-6. Validate the target country.
-7. Check neighboring or related territories.
-8. Run the relevant automated tests.
+### Outstanding maintenance work
 
-Prefer fixing the generation pipeline rather than manually editing a generated country asset.
+| Item | Required follow-up |
+| --- | --- |
+| Aviation distribution | Establish a reliable way to provision both snapshots for a fresh public installation. |
+| Complete world geometry | Document and validate its generation procedure. |
+| Raw geographic sources | Record exact Natural Earth releases and retrieval instructions. |
+| Provenance | Consolidate source versions, retrieval dates, checksums and generation dependencies. |
+| Licensing | Verify redistribution terms for derived country data, continent data and time-zone data, as well as upstream attribution completeness. |
+| Country catalog notes | Update `backend/app/data/README.md` to reflect implemented cities and geographic preferences. |
+| Catalog upgrades | Define a tested compatibility and migration procedure before replacing populated reference catalogs. |
 
-Manual edits can be lost during regeneration and make the dataset difficult to reproduce.
+These are outstanding maintenance and release tasks, not implemented automation. Geographic and aviation data may be incomplete or outdated. Boundaries and classifications are intended for travel visualization, not assertions of sovereignty.
 
-If a country-specific correction is unavoidable, document it explicitly and implement it in the generation pipeline.
+## Related documentation
 
-## 12. Repository and Release Considerations
-
-Geographic source files and generated assets should be handled separately.
-
-**Keep**
-- Required source datasets.
-- Reproducible generation scripts.
-- Mapping definitions.
-- Geographic validation tests.
-- Runtime GeoJSON assets.
-
-**Do not commit**
-- Python `__pycache__` directories.
-- `.pyc` files.
-- Temporary inspection output.
-- Unnecessary intermediate GeoJSON files.
-
-Before committing:
-
-```bash
-git status --short
-git diff --stat
-git diff --check
-```
-
-Review changes to country counts, file sizes, and geographic coverage.
-
-Commit geographic data updates separately from unrelated application changes.
-
-## 13. Architectural Rules
-
-- Country catalog identifiers remain stable.
-- Geographic data updates must not alter user travel records.
-- Geographic geometry is not the source of truth for visited status.
-- Runtime maps use bundled geometry assets.
-- Detailed and simplified world geometry remain separate.
-- Country mapping must be explicit and validated.
-- Generated assets should remain reproducible.
-- Geographic data updates should not require database migrations unless reference-data contracts actually change.
-- No country-specific camera workaround should be introduced without a demonstrated need.
-- Privacy and user ownership rules remain independent of geographic visualization.
-
-## 14. Known Limitations and Future Work
-
-- Improve visibility of small islands at low zoom levels.
-- Periodically review Natural Earth updates.
-- Review geographic coverage when adding new territories to the country catalog.
-- Consider automated asset-generation consistency checks.
-- Evaluate data-size changes before introducing additional geographic layers.
-- Extend geographic visualization to cities, airports, and flight routes in future milestones.
-
-
-## Geographic Reference Data — Sources and Decisions
-
-BeenAround maintains separate geographic reference datasets for countries, continents, cities, and map geometry.
-
-These datasets are shared across users and remain independent of personal travel records.
-
-### Country Catalog
-
-**Source:** ISO 3166-1, through `pycountry` 26.2.16.
-
-**Coverage:** 249 countries and territories.
-
-**Storage:**
-- `backend/app/data/countries.json`
-- SQLite `countries` table.
-
-**Identifiers:**
-- ISO alpha-2: canonical primary key.
-- ISO alpha-3: interoperability with geographic datasets.
-
-**Generation:**
-- `backend/scripts/generate_country_catalog.py`
-
-**Database initialization:**
-- Alembic migration `207072e16da8`.
-
-The initial country catalog is stored as an immutable migration snapshot. Future changes require new versioned migrations.
-
-### Continent Classification
-
-**Coverage:** All 249 country catalog entries.
-
-**Storage:** `countries.continent`.
-
-**Generation and validation:**
-- `backend/scripts/generate_country_continents.py`
-- Alembic migration `5d95bd4df642`.
-
-The migration contains a validated, immutable country-to-continent mapping.
-
-Continent classification is geographic reference metadata and does not determine sovereignty.
-
-### Country Map Geometry
-
-**Source:** Natural Earth 1:10m Admin 0 Map Units.
-
-**Storage:**
-- `frontend/assets/geo/countries/{ISO2}.geojson`
-- `frontend/assets/geo/world_countries.geojson`
-
-Individual country assets provide detailed geographic geometry.
-
-The simplified world asset provides lightweight surrounding geographic context.
-
-**Generation:**
-- `backend/scripts/geography/`
-- `backend/scripts/generate_world_geojson.py`
-
-Detailed geometry and simplified world geometry are maintained through separate generation pipelines.
-
-### City Catalog
-
-**Selected source:** GeoNames `cities1000`.
-
-**Status:** Selected for M2.1; import pipeline not yet implemented.
-
-**Intended coverage:** Worldwide populated places included in the GeoNames `cities1000` distribution.
-
-**Planned information:**
-- Stable GeoNames identifier.
-- Primary city name.
-- ASCII name.
-- Country ISO alpha-2 code.
-- Latitude and longitude.
-- Population, when available.
-- Support for alternative names in a later iteration.
-
-**Storage:** Shared SQLite `cities` table.
-
-**Import strategy:**
-- Reproducible offline preparation and import.
-- Dataset version and download date recorded.
-- Validation against the existing country catalog.
-- Idempotent imports.
-- No external city API dependency at runtime.
-- No large city dataset embedded directly in Alembic migrations.
-
-**Important considerations:**
-- GeoNames includes geographic feature classifications that must be handled explicitly.
-- City records must reference valid country catalog entries.
-- Missing or incompatible country identifiers must be reported rather than silently discarded.
-- Dataset updates must preserve identifiers referenced by user visits.
-- Catalog updates must not delete or invalidate personal travel history.
-- GeoNames licensing and attribution requirements must be documented before distribution.
-
-### General Data Principles
-
-- Geographic reference data is shared across users.
-- Personal visits remain private and user-owned.
-- Country and city identifiers must remain stable.
-- Geographic source datasets are versioned and documented.
-- Data preparation happens outside application runtime.
-- Runtime functionality must not depend on external geographic APIs.
-- Reference data updates must be reproducible and validated.
-- Updating geographic data must not silently modify personal travel records.
+- [Domain model](architecture/domain-model.md)
+- [Database](architecture/database.md)
+- [Geographic catalog strategy](decisions/0003-geographic-catalog-strategy.md)
+- [Mapping technology](decisions/0006-mapping-technology.md)
+- [Cities](features/cities.md), [Flights](features/flights.md) and [Map](features/map.md)
+- [Personal data import](features/personal-data-import.md)
+- [Backup and restore](deployment/backup-restore.md)
