@@ -1,0 +1,115 @@
+name: Docker CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".github/scripts/prepare-docker-ci.py"
+      - ".github/scripts/smoke-test-docker.sh"
+      - ".github/workflows/docker-ci.yml"
+      - "!backend/**/*.md"
+      - "!frontend/**/*.md"
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "compose.yaml"
+      - ".env.example"
+      - ".github/scripts/prepare-docker-ci.py"
+      - ".github/scripts/smoke-test-docker.sh"
+      - ".github/workflows/docker-ci.yml"
+      - "!backend/**/*.md"
+      - "!frontend/**/*.md"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Docker build and runtime validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      COMPOSE_PROJECT_NAME: beenaround-ci
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Display Docker versions
+        run: |
+          docker version
+          docker compose version
+
+      - name: Prepare isolated CI environment
+        run: |
+          CI_DIR="$RUNNER_TEMP/beenaround-docker-ci"
+
+          python3 .github/scripts/prepare-docker-ci.py \
+            --output-dir "$CI_DIR"
+
+          sudo chown 10001:10001 "$CI_DIR/data"
+          sudo chmod 700 "$CI_DIR/data"
+
+          echo "CI_DIR=$CI_DIR" >> "$GITHUB_ENV"
+          echo "BEENAROUND_ENV_FILE=$CI_DIR/.env" >> "$GITHUB_ENV"
+
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            config --quiet
+
+      - name: Build Docker images
+        run: |
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            build
+
+      - name: Start BeenAround
+        run: |
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            up -d --no-build --wait --wait-timeout 300
+
+      - name: Run Docker smoke tests
+        run: |
+          bash .github/scripts/smoke-test-docker.sh \
+            "$BEENAROUND_ENV_FILE"
+
+      - name: Collect diagnostics on failure
+        if: failure() && env.BEENAROUND_ENV_FILE != ''
+        run: |
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            ps -a
+
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            logs --no-color --tail=200
+
+      - name: Clean up CI environment
+        if: always() && env.BEENAROUND_ENV_FILE != ''
+        run: |
+          docker compose \
+            --env-file "$BEENAROUND_ENV_FILE" \
+            down --volumes --remove-orphans
+
+          sudo rm -rf -- "$CI_DIR"
