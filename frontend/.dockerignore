@@ -30,8 +30,12 @@ tool/
 .env.*
 **/*.pem
 **/*.key
+**/*.p12
+**/*.pfx
 **/*.jks
 **/*.keystore
+**/*.mobileprovision
+**/*.provisionprofile
 
 # Miscellaneous
 .git/
