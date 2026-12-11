@@ -1,5 +1,6 @@
 import 'package:beenaround/app/shell/authenticated_app_shell.dart';
 import 'package:beenaround/app/theme/app_theme.dart';
+import 'package:beenaround/core/widgets/beenaround_wordmark.dart';
 import 'package:beenaround/features/auth/domain/authenticated_user.dart';
 import 'package:beenaround/features/preferences/presentation/appearance_theme_mapper.dart';
 import 'package:beenaround/features/statistics/domain/aviation_overview.dart';
@@ -685,7 +686,14 @@ void main() {
 
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.byType(AppBar), findsOneWidget);
-      expect(find.text('BeenAround'), findsNWidgets(2));
+
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byType(BeenAroundWordmark),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.widgetWithText(TextButton, 'Trips'));
       await tester.pumpAndSettle();
