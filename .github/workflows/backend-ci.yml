@@ -37,7 +37,6 @@ jobs:
     env:
       BEENAROUND_ENVIRONMENT: testing
       BEENAROUND_DEBUG: "false"
-      BEENAROUND_DATABASE_URL: sqlite:///${{ runner.temp }}/beenaround-ci.db
 
     steps:
       - name: Checkout repository
@@ -65,6 +64,8 @@ jobs:
         run: ruff check .
 
       - name: Run tests and measure coverage
+        env:
+          BEENAROUND_DATABASE_URL: sqlite:///${{ runner.temp }}/beenaround-ci.db
         run: |
           python -m pytest -q \
             --cov=app \
